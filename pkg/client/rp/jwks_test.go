@@ -33,7 +33,7 @@ func TestJsonWebKeySet_UnmarshalJSON(t *testing.T) {
 	}{
 		{
 			name:       "valid key set",
-			jsonData:   `{"keys":[{"kty":"RSA","use":"sig","kid":"key1","alg":"RS256","n":"n-value","e":"e-value"}]}`,
+			jsonData:   `{"keys":[{"kty":"RSA","use":"sig","kid":"key1","alg":"RS256","n":"n-value","e":"AQAB"}]}`,
 			wantKeyLen: 1,
 			wantErr:    false,
 		},
@@ -51,7 +51,7 @@ func TestJsonWebKeySet_UnmarshalJSON(t *testing.T) {
 		},
 		{
 			name:       "mixed valid and unknown key types",
-			jsonData:   `{"keys":[{"kty":"RSA","use":"sig","kid":"key1","alg":"RS256","n":"n-value","e":"e-value"},{"kty":"UNKNOWN","use":"sig","kid":"key2"}]}`,
+			jsonData:   `{"keys":[{"kty":"RSA","use":"sig","kid":"key1","alg":"RS256","n":"n-value","e":"AQAB"},{"kty":"UNKNOWN","use":"sig","kid":"key2"}]}`,
 			wantKeyLen: 1,
 			wantErr:    false,
 		},
