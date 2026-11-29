@@ -1,1 +1,8 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
+contact_links:
+  - name: Questions
+    url: https://github.com/zitadel/oidc/discussions
+    about: Ask for help in the OIDC discussions.
+  - name: Security vulnerability
+    url: https://github.com/zitadel/zitadel/blob/main/SECURITY.md
+    about: Please report security issues privately, never in a public issue.

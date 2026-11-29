@@ -22,6 +22,9 @@ body:
     attributes:
       label: Version
       description: Which version of the OIDC library are you using.
+      placeholder: v3.45.0
+    validations:
+      required: true
   - type: textarea
     id: impact
     attributes:

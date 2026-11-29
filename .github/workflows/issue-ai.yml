@@ -1,0 +1,66 @@
+name: Issue AI
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number
+        type: number
+        required: true
+      task:
+        description: What to do
+        type: choice
+        options: [triage, repro]
+        default: triage
+      dry_run:
+        description: Only write the planned actions to the step summary
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  triage:
+    if: >-
+      !endsWith(github.actor, '[bot]') && (
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'triage') ||
+        (github.event_name == 'issues' && (github.event.action == 'opened' ||
+          (github.event.action == 'edited' && github.event.sender.login == github.event.issue.user.login
+            && contains(github.event.issue.labels.*.name, 'waiting')))) ||
+        (github.event_name == 'issue_comment' && !github.event.issue.pull_request
+          && github.event.comment.user.login == github.event.issue.user.login
+          && contains(github.event.issue.labels.*.name, 'waiting'))
+      )
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/issue-ai-shared.yml
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    with:
+      issue_number: ${{ github.event_name == 'workflow_dispatch' && inputs.issue_number || github.event.issue.number }}
+      task: triage
+      # flip to false after the dry-run trial: `github.event_name == 'workflow_dispatch' && inputs.dry_run`
+      dry_run: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run }}
+
+  repro:
+    if: >-
+      !endsWith(github.actor, '[bot]') && (
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'repro') ||
+        (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'repro')
+      )
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/issue-ai-shared.yml
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    with:
+      issue_number: ${{ github.event_name == 'workflow_dispatch' && inputs.issue_number || github.event.issue.number }}
+      task: repro
+      # flip to false after the dry-run trial: `github.event_name == 'workflow_dispatch' && inputs.dry_run`
+      dry_run: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run }}
