@@ -110,6 +110,7 @@ if [[ "$DRY_RUN" == true ]]; then
     echo "- set type: ${new_type:-unchanged} (current: ${CURRENT_TYPE:-untyped})"
     echo "- comment:"
     echo
+    # shellcheck disable=SC2001 # per-line quote prefix, not a plain substitution
     if [[ -n "$body" ]]; then sed 's/^/> /' <<<"$body"; else echo "> (none)"; fi
     echo
     echo '<details><summary>Raw verdict</summary>'

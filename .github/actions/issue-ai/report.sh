@@ -24,6 +24,7 @@ if [[ -n "$code" ]]; then body+=$'\n\n```go\n'"$code"$'\n```'; fi
   echo "- outcome: $outcome"
   echo "- comment:"
   echo
+  # shellcheck disable=SC2001 # per-line quote prefix, not a plain substitution
   sed 's/^/> /' <<<"$body"
 } >> "$GITHUB_STEP_SUMMARY"
 if [[ "$DRY_RUN" == true ]]; then exit 0; fi
