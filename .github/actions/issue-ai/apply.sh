@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# agent text: escape html/markdown links and neutralise @mentions (zero-width space); length is capped in jq
-sanitize() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/\[/\\[/g; s/@/@\xe2\x80\x8b/g'; }
-v() { jq -r "$1" <<<"$VERDICT"; }
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$(dirname "$0")/lib.sh"
 
 safety=$(v .safety)
 next=$(v .next)
@@ -72,7 +71,8 @@ case "$safety" in
     exit 1
     ;;
 esac
-if [[ "$next" == waiting ]]; then labels+=(waiting); else remove_labels+=(waiting); fi
+# own label: the repo's general `waiting` label must not re-trigger triage
+if [[ "$next" == waiting ]]; then labels+=(waiting-for-author); else remove_labels+=(waiting-for-author); fi
 
 # private org-level "triage" issue field, one state by severity; waiting leaves it untouched
 state="" rationale=""
@@ -123,17 +123,6 @@ if [[ "$DRY_RUN" == true ]]; then
   exit 0
 fi
 
-if [[ -n "$state" ]]; then
-  if [[ -z "$issue_id" || -z "$field_id" || -z "$option_id" ]]; then
-    echo "::error::issue field triage/$state not visible to this token"
-    exit 1
-  fi
-  # shellcheck disable=SC2016 # $i etc. are GraphQL variables, not shell
-  gh api graphql -f i="$issue_id" -f f="$field_id" -f s="$option_id" -f r="$rationale" -f query='
-    mutation($i: ID!, $f: ID!, $s: ID!, $r: String) {
-      setIssueFieldValue(input: { issueId: $i, issueFields: [{ fieldId: $f, singleSelectOptionId: $s, rationale: $r }] }) { clientMutationId } }' >/dev/null
-fi
-
 if [[ -n "$new_type" ]]; then
   gh api -X PATCH "repos/$REPO/issues/$N" -f type="$new_type" >/dev/null
 fi
@@ -146,4 +135,16 @@ for l in "${remove_labels[@]}"; do
 done
 if [[ -n "$body" ]]; then
   gh issue comment "$N" -R "$REPO" --body-file - <<<"$body" >/dev/null
+fi
+
+# last: the field API is new, so a failure here must not block the visible actions above
+if [[ -n "$state" ]]; then
+  if [[ -z "$issue_id" || -z "$field_id" || -z "$option_id" ]]; then
+    echo "::error::issue field triage/$state not visible to this token"
+    exit 1
+  fi
+  # shellcheck disable=SC2016 # $i etc. are GraphQL variables, not shell
+  gh api graphql -f i="$issue_id" -f f="$field_id" -f s="$option_id" -f r="$rationale" -f query='
+    mutation($i: ID!, $f: ID!, $s: ID!, $r: String) {
+      setIssueFieldValue(input: { issueId: $i, issueFields: [{ fieldId: $f, singleSelectOptionId: $s, rationale: $r }] }) { clientMutationId } }' >/dev/null
 fi

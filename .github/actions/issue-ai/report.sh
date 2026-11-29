@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-sanitize() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/\[/\\[/g; s/@/@\xe2\x80\x8b/g'; }
-v() { jq -r "$1" <<<"$VERDICT"; }
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$(dirname "$0")/lib.sh"
 
 outcome=$(v .outcome)
 case "$outcome" in

@@ -2,7 +2,7 @@ name: Issue AI script
 description: Runs one of the issue-ai shell scripts. Inputs and secrets come from the calling step's env.
 inputs:
   script:
-    description: "`inspect`, `apply`, `fetch` or `report`"
+    description: "`inspect`, `apply`, `fetch`, `sandbox` or `report`"
     required: true
 outputs:
   skip:

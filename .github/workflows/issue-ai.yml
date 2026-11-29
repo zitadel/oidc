@@ -30,10 +30,10 @@ jobs:
         (github.event_name == 'workflow_dispatch' && inputs.task == 'triage') ||
         (github.event_name == 'issues' && (github.event.action == 'opened' ||
           (github.event.action == 'edited' && github.event.sender.login == github.event.issue.user.login
-            && contains(github.event.issue.labels.*.name, 'waiting')))) ||
+            && contains(github.event.issue.labels.*.name, 'waiting-for-author')))) ||
         (github.event_name == 'issue_comment' && !github.event.issue.pull_request
           && github.event.comment.user.login == github.event.issue.user.login
-          && contains(github.event.issue.labels.*.name, 'waiting'))
+          && contains(github.event.issue.labels.*.name, 'waiting-for-author'))
       )
     permissions:
       contents: read
