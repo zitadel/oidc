@@ -162,7 +162,7 @@ func Test_verifyTokenResponse(t *testing.T) {
 				idTokenVerifier: verifier,
 			}
 			token, want := tt.tokens()
-			got, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+			got, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp, false)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, want, got)
 		})
@@ -171,7 +171,7 @@ func Test_verifyTokenResponse(t *testing.T) {
 
 // An ID Token from a refresh SHOULD NOT have a nonce, and one that has a nonce
 // must carry the nonce of the original authentication (OIDC Core 1.0 section 12.2).
-func Test_verifyRefreshTokenResponse(t *testing.T) {
+func Test_verifyTokenResponse_refreshed(t *testing.T) {
 	tests := []struct {
 		name    string
 		nonce   string
@@ -188,7 +188,7 @@ func Test_verifyRefreshTokenResponse(t *testing.T) {
 			idToken, claims := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, tu.ValidAuthTime, tt.nonce, tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
 			token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
 
-			got, err := verifyRefreshTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+			got, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp, true)
 			require.ErrorIs(t, err, tt.wantErr)
 			if tt.wantErr != nil {
 				assert.Nil(t, got)
@@ -198,13 +198,27 @@ func Test_verifyRefreshTokenResponse(t *testing.T) {
 		})
 	}
 
+	t.Run("a nonce the relying party does not expect", func(t *testing.T) {
+		// The default Nonce function returns "", so a refreshed ID token that
+		// carries a nonce cannot match the original authentication.
+		verifier := testIDTokenVerifier()
+		verifier.Nonce = func(context.Context) string { return "" }
+		rp := &relyingParty{idTokenVerifier: verifier}
+		accessToken, _ := tu.ValidAccessToken()
+		idToken, _ := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, tu.ValidAuthTime, tu.ValidNonce, tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
+		token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
+
+		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp, true)
+		require.ErrorIs(t, err, oidc.ErrNonceInvalid)
+	})
+
 	t.Run("code exchange still requires the nonce", func(t *testing.T) {
 		rp := &relyingParty{idTokenVerifier: testIDTokenVerifier()}
 		accessToken, _ := tu.ValidAccessToken()
 		idToken, _ := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, tu.ValidAuthTime, "", tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
 		token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
 
-		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp, false)
 		require.ErrorIs(t, err, oidc.ErrNonceInvalid)
 	})
 
@@ -217,7 +231,7 @@ func Test_verifyRefreshTokenResponse(t *testing.T) {
 		idToken, claims := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, oldAuthTime, "", tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
 		token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
 
-		got, err := verifyRefreshTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+		got, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp, true)
 		require.NoError(t, err)
 		assert.Equal(t, claims, got.IDTokenClaims)
 	})
@@ -228,7 +242,7 @@ func Test_verifyRefreshTokenResponse(t *testing.T) {
 		idToken, _ := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, oldAuthTime, tu.ValidNonce, tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
 		token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
 
-		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp, false)
 		require.ErrorIs(t, err, oidc.ErrAuthTimeToOld)
 	})
 }
@@ -585,6 +599,53 @@ func TestGenerateAndStoreCodeChallenge(t *testing.T) {
 				assert.False(t, seen[verifier], "code_verifier repeated")
 				seen[verifier] = true
 			}
+		})
+	}
+}
+
+// RefreshTokens verifies the ID token of the refresh response as a refreshed one
+// (#509): it may leave out the nonce and keeps the original auth_time.
+func Test_RefreshTokens_RefreshedIDToken(t *testing.T) {
+	tests := []struct {
+		name     string
+		nonce    string
+		authTime time.Time
+		wantErr  error
+	}{
+		{name: "no nonce", authTime: tu.ValidAuthTime},
+		{name: "original nonce", nonce: tu.ValidNonce, authTime: tu.ValidAuthTime},
+		{name: "other nonce", nonce: "other", authTime: tu.ValidAuthTime, wantErr: oidc.ErrNonceInvalid},
+		{name: "auth_time older than max_age", authTime: time.Now().Add(-10 * time.Minute)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			accessToken, _ := tu.ValidAccessToken()
+			idToken, claims := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, tt.authTime, tt.nonce, tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+					"access_token":  accessToken,
+					"token_type":    "Bearer",
+					"expires_in":    3600,
+					"refresh_token": "new-refresh-token",
+					"id_token":      idToken,
+				}))
+			}))
+			t.Cleanup(server.Close)
+			rp := &relyingParty{
+				oauthConfig:     &oauth2.Config{ClientID: tu.ValidClientID, Endpoint: oauth2.Endpoint{TokenURL: server.URL}},
+				httpClient:      server.Client(),
+				idTokenVerifier: testIDTokenVerifier(),
+			}
+
+			got, err := RefreshTokens[*oidc.IDTokenClaims](t.Context(), rp, "refresh-token", "", "")
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				assert.Nil(t, got)
+				return
+			}
+			assert.Equal(t, claims, got.IDTokenClaims)
+			assert.Equal(t, idToken, got.IDToken)
 		})
 	}
 }

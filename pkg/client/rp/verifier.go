@@ -40,11 +40,13 @@ func VerifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenV
 	return verifyIDToken[C](ctx, token, v, false)
 }
 
-// verifyIDToken is [VerifyIDToken]. With refreshed, the token is checked as an ID
-// token from a refresh token response, following
+// verifyIDToken is [VerifyIDToken]. With refreshed, the token is an ID token from
+// a refresh token response, which differs from the original ID token as described in
 // https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse:
-// it SHOULD NOT have a nonce, so a missing one is accepted, and its auth_time is
-// that of the original authentication, so max_age is not checked.
+// it SHOULD NOT have a nonce, so a missing one is accepted while a present one is
+// still checked, and its auth_time is that of the original authentication, so
+// max_age is not checked. That section also requires iss, sub and aud to match the
+// original ID token, which is not checked here.
 func verifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenVerifier, refreshed bool) (claims C, err error) {
 	ctx, span := client.Tracer.Start(ctx, "VerifyIDToken")
 	defer span.End()
