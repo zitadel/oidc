@@ -13,12 +13,18 @@ import (
 // VerifyTokens implement the Token Response Validation as defined in OIDC specification
 // https://openid.net/specs/openid-connect-core-1_0.html#TokenResponseValidation
 func VerifyTokens[C oidc.IDClaims](ctx context.Context, accessToken, idToken string, v *IDTokenVerifier) (claims C, err error) {
+	return verifyTokens[C](ctx, accessToken, idToken, v, false)
+}
+
+// verifyTokens is [VerifyTokens]. With refreshed, the ID token is checked as one
+// from a refresh token response (see [verifyIDToken]).
+func verifyTokens[C oidc.IDClaims](ctx context.Context, accessToken, idToken string, v *IDTokenVerifier, refreshed bool) (claims C, err error) {
 	ctx, span := client.Tracer.Start(ctx, "VerifyTokens")
 	defer span.End()
 
 	var nilClaims C
 
-	claims, err = VerifyIDToken[C](ctx, idToken, v)
+	claims, err = verifyIDToken[C](ctx, idToken, v, refreshed)
 	if err != nil {
 		return nilClaims, err
 	}
@@ -31,6 +37,15 @@ func VerifyTokens[C oidc.IDClaims](ctx context.Context, accessToken, idToken str
 // VerifyIDToken validates the id token according to
 // https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation
 func VerifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenVerifier) (claims C, err error) {
+	return verifyIDToken[C](ctx, token, v, false)
+}
+
+// verifyIDToken is [VerifyIDToken]. With refreshed, the token is checked as an ID
+// token from a refresh token response, following
+// https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse:
+// it SHOULD NOT have a nonce, so a missing one is accepted, and its auth_time is
+// that of the original authentication, so max_age is not checked.
+func verifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenVerifier, refreshed bool) (claims C, err error) {
 	ctx, span := client.Tracer.Start(ctx, "VerifyIDToken")
 	defer span.End()
 
@@ -73,7 +88,7 @@ func VerifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenV
 		return nilClaims, err
 	}
 
-	if v.Nonce != nil {
+	if v.Nonce != nil && !(refreshed && claims.GetNonce() == "") {
 		if err = oidc.CheckNonce(claims, v.Nonce(ctx)); err != nil {
 			return nilClaims, err
 		}
@@ -83,8 +98,10 @@ func VerifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenV
 		return nilClaims, err
 	}
 
-	if err = oidc.CheckAuthTime(claims, v.MaxAge); err != nil {
-		return nilClaims, err
+	if !refreshed {
+		if err = oidc.CheckAuthTime(claims, v.MaxAge); err != nil {
+			return nilClaims, err
+		}
 	}
 
 	return claims, nil

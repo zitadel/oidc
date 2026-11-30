@@ -195,7 +195,6 @@ func Test_verifyRefreshTokenResponse(t *testing.T) {
 				return
 			}
 			assert.Equal(t, claims, got.IDTokenClaims)
-			assert.NotNil(t, rp.idTokenVerifier.Nonce, "the relying party's verifier must keep its nonce check")
 		})
 	}
 
@@ -207,6 +206,30 @@ func Test_verifyRefreshTokenResponse(t *testing.T) {
 
 		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
 		require.ErrorIs(t, err, oidc.ErrNonceInvalid)
+	})
+
+	// A refreshed ID Token keeps the auth_time of the original authentication,
+	// which may be older than max_age by the time the tokens are refreshed.
+	oldAuthTime := time.Now().Add(-10 * time.Minute)
+	t.Run("refresh accepts an auth_time older than max_age", func(t *testing.T) {
+		rp := &relyingParty{idTokenVerifier: testIDTokenVerifier()}
+		accessToken, _ := tu.ValidAccessToken()
+		idToken, claims := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, oldAuthTime, "", tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
+		token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
+
+		got, err := verifyRefreshTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+		require.NoError(t, err)
+		assert.Equal(t, claims, got.IDTokenClaims)
+	})
+
+	t.Run("code exchange still checks max_age", func(t *testing.T) {
+		rp := &relyingParty{idTokenVerifier: testIDTokenVerifier()}
+		accessToken, _ := tu.ValidAccessToken()
+		idToken, _ := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, oldAuthTime, tu.ValidNonce, tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
+		token := (&oauth2.Token{AccessToken: accessToken}).WithExtra(map[string]any{"id_token": idToken})
+
+		_, err := verifyTokenResponse[*oidc.IDTokenClaims](context.Background(), token, rp)
+		require.ErrorIs(t, err, oidc.ErrAuthTimeToOld)
 	})
 }
 
