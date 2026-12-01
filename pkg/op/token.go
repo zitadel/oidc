@@ -198,6 +198,23 @@ type IDTokenRequest interface {
 	GetSubject() string
 }
 
+// IDTokenAudienceProvider can be implemented by an IDTokenRequest to specify
+// the ID token audience independently of the access token audience.
+// A nil audience uses GetAudience; an empty, non-nil audience uses only
+// the client ID. The client ID is always included in the ID token audience.
+type IDTokenAudienceProvider interface {
+	GetIDTokenAudience() []string
+}
+
+func idTokenAudience(request IDTokenRequest) []string {
+	if provider, ok := request.(IDTokenAudienceProvider); ok {
+		if audience := provider.GetIDTokenAudience(); audience != nil {
+			return slices.Clone(audience)
+		}
+	}
+	return request.GetAudience()
+}
+
 func CreateIDToken(ctx context.Context, issuer string, request IDTokenRequest, validity time.Duration, accessToken, code string, storage Storage, client Client) (string, error) {
 	ctx, span := Tracer.Start(ctx, "CreateIDToken")
 	defer span.End()
@@ -208,7 +225,7 @@ func CreateIDToken(ctx context.Context, issuer string, request IDTokenRequest, v
 		acr = authRequest.GetACR()
 		nonce = authRequest.GetNonce()
 	}
-	claims := oidc.NewIDTokenClaims(issuer, request.GetSubject(), request.GetAudience(), exp, request.GetAuthTime(), nonce, acr, request.GetAMR(), request.GetClientID(), client.ClockSkew())
+	claims := oidc.NewIDTokenClaims(issuer, request.GetSubject(), idTokenAudience(request), exp, request.GetAuthTime(), nonce, acr, request.GetAMR(), request.GetClientID(), client.ClockSkew())
 	if actorReq, ok := request.(TokenActorRequest); ok {
 		claims.Actor = actorReq.GetActor()
 	}
