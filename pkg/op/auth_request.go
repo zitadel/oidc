@@ -45,27 +45,38 @@ type AuthRequestSessionState interface {
 	GetSessionState() string
 }
 
-// AuthorizationResponseIssuer is an optional interface for an [Authorizer], [Configuration] or [Server].
+// AuthorizationResponseIssConfiguration is an optional interface for an [Authorizer], [Configuration] or [Server].
 // When AuthorizationResponseIssParameterSupported returns true, the issuer is returned as the iss parameter
 // in every authorization response and discovery advertises it, as defined in RFC 9207.
-type AuthorizationResponseIssuer interface {
+//
+// [Provider] and [LegacyServer] implement it. It is not part of [OpenIDProvider], [Configuration] or [Authorizer],
+// so a type that embeds one of those interfaces, instead of the concrete type, hides the method and turns the
+// setting off. Such a type must implement it itself, and the same object must be used for discovery and for
+// the authorize callback, or discovery and the responses can disagree.
+type AuthorizationResponseIssConfiguration interface {
 	AuthorizationResponseIssParameterSupported() bool
 }
 
-// authorizationResponseIssParameterSupported reports whether v implements [AuthorizationResponseIssuer] and has it enabled.
+// authorizationResponseIssParameterSupported reports whether v implements [AuthorizationResponseIssConfiguration] and has it enabled.
 func authorizationResponseIssParameterSupported(v any) bool {
-	issuer, ok := v.(AuthorizationResponseIssuer)
-	return ok && issuer.AuthorizationResponseIssParameterSupported()
+	config, ok := v.(AuthorizationResponseIssConfiguration)
+	return ok && config.AuthorizationResponseIssParameterSupported()
 }
 
 // AuthorizationResponseIss returns the issuer from the context when v has the RFC 9207 iss parameter enabled,
 // and an empty string otherwise. Pass the result to [AuthResponseURLWithIssuer], [AuthResponseFormPostWithIssuer]
 // or [TryErrorRedirectWithIssuer].
+// When the setting is enabled but the context carries no issuer, an error is logged, because the response then
+// goes out without iss while discovery advertises it.
 func AuthorizationResponseIss(ctx context.Context, v any) string {
 	if !authorizationResponseIssParameterSupported(v) {
 		return ""
 	}
-	return IssuerFromContext(ctx)
+	issuer := IssuerFromContext(ctx)
+	if issuer == "" {
+		slog.ErrorContext(ctx, "RFC 9207 iss parameter is enabled, but the context carries no issuer; the authorization response is sent without iss")
+	}
+	return issuer
 }
 
 type Authorizer interface {
@@ -696,13 +707,18 @@ func BuildAuthRequestCode(authReq AuthRequest, encrypter Encrypter) (string, err
 }
 
 // AuthResponseURL encodes the authorization response (successful and error) and sets it as query or fragment values
-// depending on the response_mode and response_type
+// depending on the response_mode and response_type.
+// It never sets the RFC 9207 iss parameter.
+//
+// Deprecated: use [AuthResponseURLWithIssuer] with [AuthorizationResponseIss], which sets iss when it is enabled.
 func AuthResponseURL(redirectURI string, responseType oidc.ResponseType, responseMode oidc.ResponseMode, response any, encoder httphelper.Encoder) (string, error) {
 	return AuthResponseURLWithIssuer(redirectURI, responseType, responseMode, response, encoder, "")
 }
 
 // AuthResponseURLWithIssuer is [AuthResponseURL] that also sets issuer as the iss parameter (RFC 9207)
 // when it is not empty. See [AuthorizationResponseIss].
+// In query mode an iss already in the query of the redirect URI is removed, so that the response carries
+// exactly one issuer. In fragment mode the query of the redirect URI is kept as registered.
 func AuthResponseURLWithIssuer(redirectURI string, responseType oidc.ResponseType, responseMode oidc.ResponseMode, response any, encoder httphelper.Encoder, issuer string) (string, error) {
 	uri, err := url.Parse(redirectURI)
 	if err != nil {
@@ -712,20 +728,33 @@ func AuthResponseURLWithIssuer(redirectURI string, responseType oidc.ResponseTyp
 	if err != nil {
 		return "", oidc.ErrServerError().WithParent(err)
 	}
-	setIssuerParam(uri, params, issuer)
+	if issuer != "" {
+		params.Set("iss", issuer)
+	}
+	if !isQueryResponseMode(responseType, responseMode) {
+		return setFragment(uri, params), nil
+	}
+	if issuer != "" {
+		uri.RawQuery = removeQueryParam(uri.RawQuery, "iss")
+	}
+	return mergeQueryParams(uri, params), nil
+}
+
+// isQueryResponseMode reports whether the response goes in the query, rather than the fragment, of the redirect URI.
+func isQueryResponseMode(responseType oidc.ResponseType, responseMode oidc.ResponseMode) bool {
 	// return explicitly requested mode
 	if responseMode == oidc.ResponseModeQuery {
-		return mergeQueryParams(uri, params), nil
+		return true
 	}
 	if responseMode == oidc.ResponseModeFragment {
-		return setFragment(uri, params), nil
+		return false
 	}
 	// implicit must use fragment mode is not specified by client
 	if responseType == oidc.ResponseTypeIDToken || responseType == oidc.ResponseTypeIDTokenOnly {
-		return setFragment(uri, params), nil
+		return false
 	}
 	// if we get here it's code flow: defaults to query
-	return mergeQueryParams(uri, params), nil
+	return true
 }
 
 //go:embed form_post.html.tmpl
@@ -733,13 +762,17 @@ var formPostHtmlTemplate string
 
 var formPostTmpl = template.Must(template.New("form_post").Parse(formPostHtmlTemplate))
 
-// AuthResponseFormPost responds a html page that automatically submits the form which contains the auth response parameters
+// AuthResponseFormPost responds a html page that automatically submits the form which contains the auth response parameters.
+// It never sets the RFC 9207 iss parameter.
+//
+// Deprecated: use [AuthResponseFormPostWithIssuer] with [AuthorizationResponseIss], which sets iss when it is enabled.
 func AuthResponseFormPost(res http.ResponseWriter, redirectURI string, response any, encoder httphelper.Encoder) error {
 	return AuthResponseFormPostWithIssuer(res, redirectURI, response, encoder, "")
 }
 
 // AuthResponseFormPostWithIssuer is [AuthResponseFormPost] that also sets issuer as the iss parameter (RFC 9207)
 // when it is not empty. See [AuthorizationResponseIss].
+// The form is posted to the redirect URI as registered, query included.
 func AuthResponseFormPostWithIssuer(res http.ResponseWriter, redirectURI string, response any, encoder httphelper.Encoder, issuer string) error {
 	values := make(map[string][]string)
 	err := encoder.Encode(response, values)
@@ -747,12 +780,7 @@ func AuthResponseFormPostWithIssuer(res http.ResponseWriter, redirectURI string,
 		return oidc.ErrServerError().WithParent(err)
 	}
 	if issuer != "" {
-		uri, err := url.Parse(redirectURI)
-		if err != nil {
-			return oidc.ErrServerError().WithParent(err)
-		}
-		setIssuerParam(uri, values, issuer)
-		redirectURI = uri.String()
+		values["iss"] = []string{issuer}
 	}
 
 	params := &struct {
@@ -785,17 +813,6 @@ func setFragment(uri *url.URL, params url.Values) string {
 	uri.RawFragment = params.Encode()
 	uri.Fragment, _ = url.PathUnescape(uri.RawFragment)
 	return uri.String()
-}
-
-// setIssuerParam sets issuer as the iss parameter, unless it is empty.
-// An iss already in the query of the redirect URI is removed,
-// so that the response carries exactly one issuer.
-func setIssuerParam(redirectURI *url.URL, params url.Values, issuer string) {
-	if issuer == "" {
-		return
-	}
-	params.Set("iss", issuer)
-	redirectURI.RawQuery = removeQueryParam(redirectURI.RawQuery, "iss")
 }
 
 // removeQueryParam removes every name parameter from rawQuery and keeps all other

@@ -76,7 +76,7 @@ func (s *LegacyServer) Endpoints() Endpoints {
 	return s.endpoints
 }
 
-// AuthorizationResponseIssParameterSupported implements [AuthorizationResponseIssuer] for the wrapped provider.
+// AuthorizationResponseIssParameterSupported implements [AuthorizationResponseIssConfiguration] for the wrapped provider.
 func (s *LegacyServer) AuthorizationResponseIssParameterSupported() bool {
 	return authorizationResponseIssParameterSupported(s.provider)
 }

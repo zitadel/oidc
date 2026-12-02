@@ -83,6 +83,9 @@ func RequestError(w http.ResponseWriter, r *http.Request, err error, _ *slog.Log
 // TryErrorRedirect tries to handle an error by redirecting a client.
 // If this attempt fails, an error is returned that must be returned
 // to the client instead.
+// It never sets the RFC 9207 iss parameter.
+//
+// Deprecated: use [TryErrorRedirectWithIssuer] with [AuthorizationResponseIss], which sets iss when it is enabled.
 func TryErrorRedirect(ctx context.Context, authReq ErrAuthRequest, parent error, encoder httphelper.Encoder, _ *slog.Logger) (*Redirect, error) {
 	return TryErrorRedirectWithIssuer(ctx, authReq, parent, encoder, "")
 }

@@ -472,9 +472,19 @@ func (s *webServer) authorize(ctx context.Context, r *Request[oidc.AuthRequest])
 		}
 		// TryErrorRedirect returns the error unredirected if it is marked
 		// redirect-disabled, which renders it here.
-		return TryErrorRedirectWithIssuer(ctx, authReq, err, s.encoder, AuthorizationResponseIss(ctx, s.server))
+		return TryErrorRedirectWithIssuer(ctx, authReq, err, s.encoder, s.authorizationResponseIss(ctx))
 	}
 	return redirect, nil
+}
+
+// authorizationResponseIss returns the RFC 9207 iss value for authorize error redirects.
+// An [ExtendedLegacyServer] decides from its provider, as its discovery and authorize callback do,
+// so that a server embedding the interface cannot hide the setting.
+func (s *webServer) authorizationResponseIss(ctx context.Context) string {
+	if legacy, ok := s.server.(ExtendedLegacyServer); ok {
+		return AuthorizationResponseIss(ctx, legacy.Provider())
+	}
+	return AuthorizationResponseIss(ctx, s.server)
 }
 
 // authorizeWithValidRedirectURI validates the rest of the request and

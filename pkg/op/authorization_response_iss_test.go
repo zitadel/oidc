@@ -23,8 +23,8 @@ func newIssTestProvider(enabled bool) op.OpenIDProvider {
 	return newTestProvider(&config)
 }
 
-// doneAuthRequest stores a finished auth request for the web client and returns its ID.
-func doneAuthRequest(t *testing.T, provider op.OpenIDProvider, responseType oidc.ResponseType, responseMode oidc.ResponseMode) string {
+// createFinishedAuthRequest stores an auth request for the web client, marks it done and returns its ID.
+func createFinishedAuthRequest(t *testing.T, provider op.OpenIDProvider, responseType oidc.ResponseType, responseMode oidc.ResponseMode) string {
 	t.Helper()
 	storage := provider.Storage().(routesTestStorage)
 	ctx := op.ContextWithIssuer(context.Background(), testIssuer)
@@ -42,8 +42,8 @@ func doneAuthRequest(t *testing.T, provider op.OpenIDProvider, responseType oidc
 	return authReq.GetID()
 }
 
-// callback sends the auth callback for a finished auth request to handler.
-func callback(provider op.OpenIDProvider, handler http.Handler, id string) *httptest.ResponseRecorder {
+// getAuthCallback sends the auth callback for a finished auth request to handler.
+func getAuthCallback(provider op.OpenIDProvider, handler http.Handler, id string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	callbackURL := op.AuthCallbackURL(provider)(op.ContextWithIssuer(context.Background(), testIssuer), id)
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, callbackURL, nil))
@@ -57,6 +57,34 @@ func redirectLocation(t *testing.T, rec *httptest.ResponseRecorder) *url.URL {
 	location, err := url.Parse(rec.Header().Get("Location"))
 	require.NoError(t, err)
 	return location
+}
+
+// embeddedLegacyServer wraps a server by embedding the interface, which hides
+// every method of [op.LegacyServer] that is not part of [op.ExtendedLegacyServer].
+type embeddedLegacyServer struct {
+	op.ExtendedLegacyServer
+}
+
+// issPaths returns the authorize paths of authorizePaths, plus an [op.Server]
+// that embeds [op.ExtendedLegacyServer] instead of *[op.LegacyServer].
+func issPaths(provider op.OpenIDProvider) []authorizePath {
+	return append(authorizePaths(provider), authorizePath{
+		name: "op.Server embedding ExtendedLegacyServer",
+		handler: op.RegisterLegacyServer(
+			embeddedLegacyServer{op.NewLegacyServer(provider, *op.DefaultEndpoints)},
+			op.AuthorizeCallbackHandler(provider),
+		),
+	})
+}
+
+// assertIss checks that params carry iss as wantIss, or no iss at all when wantIss is empty.
+func assertIss(t *testing.T, params url.Values, wantIss string) {
+	t.Helper()
+	if wantIss == "" {
+		assert.False(t, params.Has("iss"), "iss = %q", params.Get("iss"))
+		return
+	}
+	assert.Equal(t, wantIss, params.Get("iss"))
 }
 
 // assertFormPostIss checks that a form_post response carries iss if, and only if, wantIss is set.
@@ -78,7 +106,7 @@ func TestAuthorizationResponseIss(t *testing.T) {
 			wantIss = testIssuer
 		}
 
-		for _, path := range authorizePaths(provider) {
+		for _, path := range issPaths(provider) {
 			name := fmt.Sprintf("enabled=%t/%s/", enabled, path.name)
 
 			t.Run(name+"discovery", func(t *testing.T) {
@@ -102,7 +130,7 @@ func TestAuthorizationResponseIss(t *testing.T) {
 				params := redirectLocation(t, rec).Query()
 				assert.Equal(t, string(oidc.LoginRequired), params.Get("error"))
 				assert.Equal(t, "state1", params.Get("state"))
-				assert.Equal(t, wantIss, params.Get("iss"))
+				assertIss(t, params, wantIss)
 			})
 
 			t.Run(name+"error from validation", func(t *testing.T) {
@@ -116,34 +144,35 @@ func TestAuthorizationResponseIss(t *testing.T) {
 				})
 				params := redirectLocation(t, rec).Query()
 				assert.Equal(t, string(oidc.InvalidRequest), params.Get("error"))
-				assert.Equal(t, wantIss, params.Get("iss"))
+				assertIss(t, params, wantIss)
 			})
 
 			t.Run(name+"code", func(t *testing.T) {
-				rec := callback(provider, path.handler, doneAuthRequest(t, provider, oidc.ResponseTypeCode, ""))
+				rec := getAuthCallback(provider, path.handler, createFinishedAuthRequest(t, provider, oidc.ResponseTypeCode, ""))
 				params := redirectLocation(t, rec).Query()
 				assert.NotEmpty(t, params.Get("code"))
 				assert.Equal(t, "state1", params.Get("state"))
-				assert.Equal(t, wantIss, params.Get("iss"))
+				assertIss(t, params, wantIss)
 			})
 
 			t.Run(name+"code form_post", func(t *testing.T) {
-				rec := callback(provider, path.handler, doneAuthRequest(t, provider, oidc.ResponseTypeCode, oidc.ResponseModeFormPost))
+				rec := getAuthCallback(provider, path.handler, createFinishedAuthRequest(t, provider, oidc.ResponseTypeCode, oidc.ResponseModeFormPost))
+				assert.Contains(t, rec.Body.String(), `name="code"`)
 				assertFormPostIss(t, rec, wantIss)
 			})
 
 			t.Run(name+"token", func(t *testing.T) {
-				rec := callback(provider, path.handler, doneAuthRequest(t, provider, oidc.ResponseTypeIDToken, ""))
+				rec := getAuthCallback(provider, path.handler, createFinishedAuthRequest(t, provider, oidc.ResponseTypeIDToken, ""))
 				location := redirectLocation(t, rec)
-				params, err := url.ParseQuery(location.Fragment)
+				params, err := url.ParseQuery(location.EscapedFragment())
 				require.NoError(t, err)
 				assert.NotEmpty(t, params.Get("access_token"))
 				assert.NotEmpty(t, params.Get("id_token"))
-				assert.Equal(t, wantIss, params.Get("iss"))
+				assertIss(t, params, wantIss)
 			})
 
 			t.Run(name+"token form_post", func(t *testing.T) {
-				rec := callback(provider, path.handler, doneAuthRequest(t, provider, oidc.ResponseTypeIDToken, oidc.ResponseModeFormPost))
+				rec := getAuthCallback(provider, path.handler, createFinishedAuthRequest(t, provider, oidc.ResponseTypeIDToken, oidc.ResponseModeFormPost))
 				assert.Contains(t, rec.Body.String(), `name="id_token"`)
 				assertFormPostIss(t, rec, wantIss)
 			})
@@ -157,6 +186,7 @@ func TestAuthResponseURLWithIssuer(t *testing.T) {
 		name         string
 		redirectURI  string
 		responseType oidc.ResponseType
+		responseMode oidc.ResponseMode
 		issuer       string
 		want         string
 	}{
@@ -192,14 +222,22 @@ func TestAuthResponseURLWithIssuer(t *testing.T) {
 			redirectURI:  "https://example.com/cb?iss=https%3A%2F%2Fother.example%2F&x=1",
 			responseType: oidc.ResponseTypeIDToken,
 			issuer:       testIssuer,
-			want:         "https://example.com/cb?x=1#code=abc&iss=https%3A%2F%2Flocalhost%3A9998%2F&state=state1",
+			want:         "https://example.com/cb?iss=https%3A%2F%2Fother.example%2F&x=1#code=abc&iss=https%3A%2F%2Flocalhost%3A9998%2F&state=state1",
 		},
 		{
-			name:         "fragment, other query components kept as registered",
+			name:         "query mode, every registered iss removed",
+			redirectURI:  "https://example.com/cb?b=2&a=hello%20world&iss=old&i%73s=old2",
+			responseType: oidc.ResponseTypeCode,
+			responseMode: oidc.ResponseModeQuery,
+			issuer:       testIssuer,
+			want:         "https://example.com/cb?a=hello+world&b=2&code=abc&iss=https%3A%2F%2Flocalhost%3A9998%2F&state=state1",
+		},
+		{
+			name:         "fragment, redirect URI query kept as registered",
 			redirectURI:  "https://example.com/cb?b=2&a=hello%20world&iss=old&i%73s=old2",
 			responseType: oidc.ResponseTypeIDToken,
 			issuer:       testIssuer,
-			want:         "https://example.com/cb?b=2&a=hello%20world#code=abc&iss=https%3A%2F%2Flocalhost%3A9998%2F&state=state1",
+			want:         "https://example.com/cb?b=2&a=hello%20world&iss=old&i%73s=old2#code=abc&iss=https%3A%2F%2Flocalhost%3A9998%2F&state=state1",
 		},
 		{
 			name:         "fragment, redirect URI without iss kept as registered",
@@ -217,7 +255,7 @@ func TestAuthResponseURLWithIssuer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := op.AuthResponseURLWithIssuer(tt.redirectURI, tt.responseType, "", response, &mockEncoder{}, tt.issuer)
+			got, err := op.AuthResponseURLWithIssuer(tt.redirectURI, tt.responseType, tt.responseMode, response, &mockEncoder{}, tt.issuer)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -231,14 +269,7 @@ func TestAuthResponseFormPostWithIssuer(t *testing.T) {
 	t.Run("issuer", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		require.NoError(t, op.AuthResponseFormPostWithIssuer(rec, redirectURI, response, &mockEncoder{}, testIssuer))
-		assert.Contains(t, rec.Body.String(), `action="https://example.com/cb?x=1"`)
-		assertFormPostIss(t, rec, testIssuer)
-	})
-
-	t.Run("issuer, other query components kept as registered", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		require.NoError(t, op.AuthResponseFormPostWithIssuer(rec, "https://example.com/cb?b=2&a=hello%20world&iss=old", response, &mockEncoder{}, testIssuer))
-		assert.Contains(t, rec.Body.String(), `action="https://example.com/cb?b=2&amp;a=hello%20world"`)
+		assert.Contains(t, rec.Body.String(), `action="https://example.com/cb?iss=https%3A%2F%2Fother.example%2F&amp;x=1"`)
 		assertFormPostIss(t, rec, testIssuer)
 	})
 
