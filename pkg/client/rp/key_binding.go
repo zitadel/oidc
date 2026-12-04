@@ -187,7 +187,8 @@ func isAsymmetricKeyBindingAlgorithm(alg jose.SignatureAlgorithm) bool {
 	case jose.RS256, jose.RS384, jose.RS512,
 		jose.PS256, jose.PS384, jose.PS512,
 		jose.ES256, jose.ES384, jose.ES512,
-		jose.EdDSA:
+		jose.EdDSA,
+		jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
 		return true
 	default:
 		return false
@@ -197,9 +198,10 @@ func isAsymmetricKeyBindingAlgorithm(alg jose.SignatureAlgorithm) bool {
 // keyBindingAlgMatchesKey reports whether alg can be produced by the public
 // key pub. For the standard Go key types the pairing is fully determined (an
 // EC key only matches the ES alg for its curve, an Ed25519 key only EdDSA, an
-// RSA key any RS*/PS* alg). For opaque or KMS-backed keys that do not expose a
-// standard public key type it falls back to requiring an asymmetric alg and
-// lets the signer reject a genuine mismatch.
+// ML-DSA key only the alg of its parameter set, an RSA key any RS*/PS* alg).
+// For opaque or KMS-backed keys that do not expose a standard public key type
+// it falls back to requiring an asymmetric alg and lets the signer reject a
+// genuine mismatch.
 func keyBindingAlgMatchesKey(alg jose.SignatureAlgorithm, pub crypto.PublicKey) bool {
 	switch key := pub.(type) {
 	case *rsa.PublicKey:
@@ -223,6 +225,9 @@ func keyBindingAlgMatchesKey(alg jose.SignatureAlgorithm, pub crypto.PublicKey) 
 	case ed25519.PublicKey:
 		return alg == jose.EdDSA
 	default:
+		if match, ok := mldsaKeyBindingAlgMatchesKey(alg, pub); ok {
+			return match
+		}
 		return isAsymmetricKeyBindingAlgorithm(alg)
 	}
 }

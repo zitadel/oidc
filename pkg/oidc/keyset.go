@@ -105,5 +105,8 @@ func algToKeyType(key any, alg string) bool {
 		_, ok := key.(ed25519.PublicKey)
 		return ok
 	}
+	if strings.HasPrefix(alg, "ML-DSA-") {
+		return mldsaKeyMatchesAlg(key, alg)
+	}
 	return false
 }
