@@ -12,7 +12,8 @@ import (
 // private key.
 func mldsaPrivateKeyAlgorithm(key any) (jose.SignatureAlgorithm, bool) {
 	privateKey, ok := key.(*mldsa.PrivateKey)
-	if !ok || privateKey == nil {
+	// The zero value has no parameter set; calling PublicKey on it panics.
+	if !ok || privateKey == nil || *privateKey == (mldsa.PrivateKey{}) {
 		return "", false
 	}
 	switch privateKey.PublicKey().Parameters() {

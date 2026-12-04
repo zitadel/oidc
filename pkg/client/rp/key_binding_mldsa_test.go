@@ -41,6 +41,8 @@ func TestKeyBindingAlgMatchesKey_MLDSA(t *testing.T) {
 		{name: "ML-DSA-65 key with EdDSA", alg: jose.EdDSA, pub: mldsa65, want: false},
 		{name: "P-256 key with ML-DSA-65", alg: jose.MLDSA65, pub: ecP256, want: false},
 		{name: "opaque key with ML-DSA-65", alg: jose.MLDSA65, pub: "opaque", want: true},
+		{name: "nil ML-DSA key", alg: jose.MLDSA65, pub: (*mldsa.PublicKey)(nil), want: false},
+		{name: "zero value ML-DSA key", alg: jose.MLDSA65, pub: &mldsa.PublicKey{}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -75,4 +77,21 @@ func TestWithKeyBinding_MLDSA(t *testing.T) {
 	thumbprint, err := oidc.JWKThumbprint(embedded)
 	require.NoError(t, err)
 	assert.Equal(t, rp.KeyBindingThumbprint(), thumbprint)
+}
+
+func TestVerifyKeyBindingIDToken_MLDSACnf(t *testing.T) {
+	opKey := mustECKey(t, elliptic.P256())
+	boundKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	otherKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+
+	expectedJKT, err := oidc.JWKThumbprint(&jose.JSONWebKey{Key: boundKey.PublicKey()})
+	require.NoError(t, err)
+
+	token := signKeyBoundIDToken(t, opKey, string(oidc.IDTokenTypeDPoP), boundKey.PublicKey())
+	assert.NoError(t, verifyKeyBindingIDToken(token, jose.ES256, expectedJKT))
+
+	token = signKeyBoundIDToken(t, opKey, string(oidc.IDTokenTypeDPoP), otherKey.PublicKey())
+	assert.ErrorIs(t, verifyKeyBindingIDToken(token, jose.ES256, expectedJKT), ErrKeyBindingConfirmation)
 }

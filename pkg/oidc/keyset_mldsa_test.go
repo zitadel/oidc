@@ -43,6 +43,7 @@ func TestFindMatchingKey_MLDSA(t *testing.T) {
 		{name: "EdDSA alg with ML-DSA key", keyID: "65", alg: "EdDSA", keys: []jose.JSONWebKey{mldsa65}, wantErr: ErrKeyNone},
 		{name: "unknown ML-DSA parameter set", keyID: "65", alg: "ML-DSA-128", keys: []jose.JSONWebKey{mldsa65}, wantErr: ErrKeyNone},
 		{name: "nil ML-DSA key", alg: "ML-DSA-65", keys: []jose.JSONWebKey{{Use: KeyUseSignature, Key: (*mldsa.PublicKey)(nil)}}, wantErr: ErrKeyNone},
+		{name: "zero value ML-DSA key", alg: "ML-DSA-65", keys: []jose.JSONWebKey{{Use: KeyUseSignature, Key: &mldsa.PublicKey{}}}, wantErr: ErrKeyNone},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

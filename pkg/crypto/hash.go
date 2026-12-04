@@ -58,22 +58,27 @@ func HashString(hash hash.Hash, s string, firstHalf bool) string {
 
 // shake256Hash adapts the SHAKE256 extendable-output function to [hash.Hash]
 // with a fixed output size.
+// The SHAKE is a named field, so its Read method, which would end the
+// absorbing phase, is not exposed.
 type shake256Hash struct {
-	*sha3.SHAKE
-	size int
+	shake *sha3.SHAKE
+	size  int
 }
 
 func newSHAKE256Hash(size int) hash.Hash {
-	return &shake256Hash{SHAKE: sha3.NewSHAKE256(), size: size}
+	return &shake256Hash{shake: sha3.NewSHAKE256(), size: size}
 }
 
-func (h *shake256Hash) Size() int { return h.size }
+func (h *shake256Hash) Write(p []byte) (int, error) { return h.shake.Write(p) }
+func (h *shake256Hash) Reset()                      { h.shake.Reset() }
+func (h *shake256Hash) Size() int                   { return h.size }
+func (h *shake256Hash) BlockSize() int              { return h.shake.BlockSize() }
 
 // Sum appends the digest to b without changing the underlying state, as
 // required by [hash.Hash]. Reading from a SHAKE switches it to the squeezing
 // phase, so the digest is read from a copy.
 func (h *shake256Hash) Sum(b []byte) []byte {
-	state, err := h.SHAKE.MarshalBinary()
+	state, err := h.shake.MarshalBinary()
 	if err != nil {
 		panic("crypto: SHAKE256 state could not be copied: " + err.Error())
 	}
