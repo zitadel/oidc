@@ -117,9 +117,9 @@ func JWKThumbprint(jwk *jose.JSONWebKey) (string, error) {
 
 // ValidateDPoPKeyStrength enforces minimum key strength for a DPoP
 // proof-of-possession key: RSA 2048-8192 bits, EC curve P-256, P-384 or P-521,
-// and Ed25519 (fixed strength). Other key types pass; callers are expected to
-// have already restricted the key to a public asymmetric type. Shared by the OP
-// and RP so the two cannot drift apart.
+// and Ed25519 and ML-DSA (fixed strength). Other key types pass; callers are
+// expected to have already restricted the key to a public asymmetric type.
+// Shared by the OP and RP so the two cannot drift apart.
 //
 // Experimental: OpenID Connect Key Binding 1.0 is a draft standard.
 // This API may change or be removed without a major version bump.
