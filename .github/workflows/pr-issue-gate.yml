@@ -1,0 +1,42 @@
+name: PR issue gate
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+  issues:
+    types: [labeled, unlabeled, assigned, unassigned]
+  workflow_dispatch:
+    inputs:
+      prs:
+        description: Space-separated PR numbers to re-check
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  check:
+    # 'accepted' mirrors the APPROVED_LABELS default in .github/scripts/pr-issue-gate.sh
+    if: >-
+      github.event_name != 'issues' ||
+      github.event.action == 'assigned' || github.event.action == 'unassigned' ||
+      github.event.label.name == 'accepted'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      issues: read
+    steps:
+      # on pull_request_target this is the base branch; never check out or run PR head code
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARGS: >-
+            ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number
+             || github.event_name == 'issues' && format('--issue {0}', github.event.issue.number)
+             || inputs.prs }}
+        run: read -ra args <<<"$ARGS" && .github/scripts/pr-issue-gate.sh "${args[@]}"

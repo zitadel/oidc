@@ -32,6 +32,8 @@ We add the label "good first issue" for problems we think are a good starting po
 
 ## Submitting a pull request (PR)
 
+Open or find an issue before you write code. Work starts once a maintainer adds the `accepted` label or assigns the issue to you. Link the issue from your PR with `Closes #<number>` in the description or via the Development sidebar; otherwise the `issue-approved` check fails. Maintainers and bots are exempt.
+
 If you like to contribute fork the OIDC repository. After you implemented the new feature create a Pull Request in the OIDC repository.
 
 Make sure you use [semantic release messages format](https://github.com/angular/angular.js/blob/master/DEVELOPERS.md#type).
