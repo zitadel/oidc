@@ -4,7 +4,7 @@ set -uo pipefail
 t=$'\t' fail=0
 check() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fail=1; fi; }
 # decide STAFF PR_JSON
-decide() { jq -r --arg repo o/r --argjson staff "$1" --argjson approved '["accepted"]' -f "$(dirname "$0")/pr-issue-gate.jq" <<<"$2"; }
+decide() { jq -r --arg repo o/r --argjson staff "$1" -f "$(dirname "$0")/pr-issue-gate.jq" <<<"$2"; }
 # pr LOGIN TYPENAME [ISSUE_JSON...]
 pr() { jq -cn --arg login "$1" --arg type "$2" '{author:{login:$login,__typename:$type},closingIssuesReferences:{nodes:$ARGS.positional|map(fromjson)}}' --args "${@:3}"; }
 # issue STATE REPO LABELS_JSON ASSIGNEES_JSON

@@ -16,11 +16,15 @@ permissions: {}
 
 jobs:
   check:
-    # 'accepted' mirrors the APPROVED_LABELS default in .github/scripts/pr-issue-gate.sh
+    # the label name is also in .github/scripts/pr-issue-gate.jq
     if: >-
       github.event_name != 'issues' ||
       github.event.action == 'assigned' || github.event.action == 'unassigned' ||
       github.event.label.name == 'accepted'
+    # serialise per PR/issue so two runs cannot double-post the comment or race on the status
+    concurrency:
+      group: pr-issue-gate-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
