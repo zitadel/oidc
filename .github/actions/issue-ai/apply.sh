@@ -2,6 +2,8 @@
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(dirname "$0")/lib.sh"
+: "${ISSUE_AI_KEY:?secret ISSUE_AI_KEY is not set}"
+VERDICT=$(base64 -d <<<"$SEALED_VERDICT" | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:ISSUE_AI_KEY) # see seal.sh
 
 safety=$(v .safety)
 next=$(v .next)
@@ -17,7 +19,7 @@ case "$safety" in
     next=stop
     ;;
   security_report)
-    comment+=("This issue looks like it may describe a security vulnerability. Please do not disclose details publicly: report it as described in SECURITY.md or through GitHub private vulnerability reporting (https://github.com/$REPO/security/advisories/new). A maintainer will follow up.")
+    comment+=("This issue looks like it may describe a security vulnerability. Please do not disclose details publicly: report it as described in https://github.com/zitadel/zitadel/blob/main/SECURITY.md. A maintainer will follow up.")
     next=stop
     ;;
   ok)
@@ -27,7 +29,9 @@ case "$safety" in
     esac
     if [[ "$IS_STAFF" != true && "$type" == Task ]]; then
       next=human
-    elif [[ "$type" != "$CURRENT_TYPE" ]]; then
+    # re-triage after questions keeps the type: by then the first run or a maintainer decided it
+    # (a manual dispatch with no question rounds still retypes)
+    elif [[ "$ROUNDS" -eq 0 && "$type" != "$CURRENT_TYPE" ]]; then
       if [[ "$IS_STAFF" == true ]]; then
         # never override a type a maintainer chose
         if [[ -z "$CURRENT_TYPE" ]]; then new_type=$type; fi
@@ -41,7 +45,7 @@ case "$safety" in
       if [[ "$ROUNDS" -ge 2 ]]; then
         next=human
       else
-        comment+=("<!-- issue-ai:questions -->"$'\n'"Thanks for the report! Before we can triage it, could you clarify the following?"$'\n'"$(v '.questions | map("- " + .) | join("\n") | .[:3000]' | sanitize)")
+        comment+=("<!-- issue-ai:questions -->"$'\n'"Thanks for the report! Before we can triage it, could you answer the following in a comment?"$'\n'"$(v '.questions | map("- " + .) | join("\n") | .[:3000]' | sanitize)")
         next=waiting
       fi
     elif [[ "$next" == waiting ]]; then
@@ -99,12 +103,12 @@ if [[ -n "$state" ]]; then
 fi
 
 body=$(printf '%s\n\n' "${comment[@]}")
-# the step summary is public on public repos, so the private triage state and reasons only go there in dry-run
+# the step summary is public on public repos: the private triage state and reasons only go there
+# for dry-run manual dispatches
 if [[ "$DRY_RUN" == true ]]; then
   {
     echo "## Issue AI triage for #$N (dry_run=$DRY_RUN)"
     echo "- next: $next"
-    echo "- triage field: ${state:-unchanged} (field: ${field_id:-NOT VISIBLE}, option: ${option_id:-NOT VISIBLE})"
     echo "- add labels: ${labels[*]:-none}"
     echo "- remove labels: ${remove_labels[*]:-none}"
     echo "- set type: ${new_type:-unchanged} (current: ${CURRENT_TYPE:-untyped})"
@@ -112,13 +116,17 @@ if [[ "$DRY_RUN" == true ]]; then
     echo
     # shellcheck disable=SC2001 # per-line quote prefix, not a plain substitution
     if [[ -n "$body" ]]; then sed 's/^/> /' <<<"$body"; else echo "> (none)"; fi
-    echo
-    echo '<details><summary>Raw verdict</summary>'
-    echo
-    echo '```json'
-    jq . <<<"$VERDICT"
-    echo '```'
-    echo '</details>'
+    if [[ "$SHOW_PRIVATE" == true ]]; then
+      echo
+      echo "- triage field: ${state:-unchanged} (field: ${field_id:-NOT VISIBLE}, option: ${option_id:-NOT VISIBLE})"
+      echo
+      echo '<details><summary>Raw verdict</summary>'
+      echo
+      echo '```json'
+      jq . <<<"$VERDICT"
+      echo '```'
+      echo '</details>'
+    fi
   } >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
@@ -140,7 +148,7 @@ fi
 # last: the field API is new, so a failure here must not block the visible actions above
 if [[ -n "$state" ]]; then
   if [[ -z "$issue_id" || -z "$field_id" || -z "$option_id" ]]; then
-    echo "::error::issue field triage/$state not visible to this token"
+    echo "::error::issue field triage or one of its options is not visible to this token"
     exit 1
   fi
   # shellcheck disable=SC2016 # $i etc. are GraphQL variables, not shell

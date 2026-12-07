@@ -6,10 +6,17 @@
 
 ## Which specs are supported
 
-The source of truth is the "Features" table in `README.md`. A spec or RFC that is
-not listed there as "yes" for the relevant side (Relying party / OpenID Provider)
-is **not supported**: an issue asking for it, or reporting that the library does
-not follow it, is an Enhancement, not a Bug.
+The library implements the specs marked "yes" in the "Features" table in `README.md`
+for the relevant side (Relying party / OpenID Provider), plus these, which the table
+leaves out:
+
+- OAuth 2.0 core and bearer tokens (RFC 6749, RFC 6750)
+- Token revocation (RFC 7009, `pkg/op/token_revocation.go`)
+- Token introspection (RFC 7662, `pkg/op`, `pkg/client/rs`)
+- RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0, end_session endpoint)
+
+An issue asking for a spec the library does not implement, or reporting that the
+library does not follow it, is an Enhancement, not a Bug.
 
 ## Versions
 
