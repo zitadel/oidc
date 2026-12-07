@@ -7,18 +7,21 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/gorilla/securecookie"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// these values must be % 16 == 0 else error from crypto/aes
 const (
 	testCookieName  = "testCookieName123"
 	testCookieValue = "testCookieValue123"
 )
 
+// these values must be exactly 16, 24 or 32 bytes long
+// because they are used as AES encryption keys
 var (
 	testCookieKey      = []byte("testCookieKey123")
 	testOtherCookieKey = []byte("123testCookieKey")
@@ -62,7 +65,7 @@ func newCookieRequest(cookies ...*http.Cookie) *http.Request {
 	return r
 }
 
-func setTestCookie(t *testing.T, kind cookieHandlerKind, c *CookieHandler, name, value string) *http.Cookie {
+func issuedTestCookie(t *testing.T, kind cookieHandlerKind, c *CookieHandler, name, value string) *http.Cookie {
 	t.Helper()
 
 	w := httptest.NewRecorder()
@@ -75,6 +78,18 @@ func setTestCookie(t *testing.T, kind cookieHandlerKind, c *CookieHandler, name,
 
 func newRequest() *http.Request {
 	return httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+}
+
+func TestNewCookieHandler_Keys(t *testing.T) {
+	hashKey, encryptKey := testCookieKey, testOtherCookieKey
+	handler := NewCookieHandler(hashKey, encryptKey)
+
+	cookie, err := handler.CreateCookie(testCookieName, testCookieValue)
+	require.NoError(t, err)
+
+	var got string
+	require.NoError(t, securecookie.New(hashKey, encryptKey).Decode(testCookieName, cookie.Value, &got))
+	assert.Equal(t, testCookieValue, got)
 }
 
 func TestCookieHandler_Attributes(t *testing.T) {
@@ -155,53 +170,79 @@ func TestCookieHandler_Attributes(t *testing.T) {
 		},
 	}
 	for _, kind := range cookieHandlerKinds {
-		for _, test := range tests {
-			t.Run("NewCookieHandler: "+kind.name+" "+test.name, func(t *testing.T) {
-				handler := kind.newHandler(test.opts...)
+		t.Run(kind.name, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					handler := kind.newHandler(test.opts...)
+					cookie := issuedTestCookie(t, kind, handler, testCookieName, testCookieValue)
+					assert.Equal(t, testCookieName, cookie.Name)
+					assert.NotEmpty(t, cookie.Value)
+					assert.Equal(t, test.expected.Domain, cookie.Domain)
+					assert.Equal(t, test.expected.Path, cookie.Path)
+					assert.Equal(t, test.expected.MaxAge, cookie.MaxAge)
+					assert.Equal(t, test.expected.Secure, cookie.Secure)
+					assert.Equal(t, test.expected.SameSite, cookie.SameSite)
+					assert.True(t, cookie.HttpOnly)
 
-				cookie := setTestCookie(t, kind, handler, testCookieName, testCookieValue)
-				assert.Equal(t, testCookieName, cookie.Name)
-				assert.NotEmpty(t, cookie.Value)
-				assert.NotEqual(t, testCookieValue, cookie.Value, "value must not be stored in plain text")
-				assert.Equal(t, test.expected.Domain, cookie.Domain)
-				assert.Equal(t, test.expected.Path, cookie.Path)
-				assert.Equal(t, test.expected.MaxAge, cookie.MaxAge)
-				assert.Equal(t, test.expected.Secure, cookie.Secure)
-				assert.Equal(t, test.expected.SameSite, cookie.SameSite)
-				assert.True(t, cookie.HttpOnly)
+					var signedOnly string
+					err := securecookie.New(testCookieKey, nil).Decode(testCookieName, cookie.Value, &signedOnly)
+					assert.NotErrorIs(t, err, securecookie.ErrMacInvalid)
+					assert.NotEqual(t, testCookieValue, signedOnly, "value must not be stored in plain text")
 
-				// we delete cookie in the same test for convenience and code reuse
-				w := httptest.NewRecorder()
-				handler.DeleteCookie(w, testCookieName)
-				cookies := w.Result().Cookies()
-				require.Len(t, cookies, 1)
-				deleted := cookies[0]
-				assert.Equal(t, testCookieName, deleted.Name)
-				assert.Empty(t, deleted.Value)
-				assert.Equal(t, -1, deleted.MaxAge)
-				assert.Equal(t, test.expected.Domain, deleted.Domain)
-				assert.Equal(t, test.expected.Path, deleted.Path)
-				assert.Equal(t, test.expected.Secure, deleted.Secure)
-				assert.Equal(t, test.expected.SameSite, deleted.SameSite)
-				assert.True(t, deleted.HttpOnly)
-			})
-		}
+					// we delete cookie in the same test for convenience and code reuse
+					w := httptest.NewRecorder()
+					handler.DeleteCookie(w, testCookieName)
+					cookies := w.Result().Cookies()
+					require.Len(t, cookies, 1)
+					deleted := cookies[0]
+					assert.Equal(t, testCookieName, deleted.Name)
+					assert.Empty(t, deleted.Value)
+					assert.Equal(t, -1, deleted.MaxAge)
+					assert.Equal(t, test.expected.Domain, deleted.Domain)
+					assert.Equal(t, test.expected.Path, deleted.Path)
+					assert.Equal(t, test.expected.Secure, deleted.Secure)
+					assert.Equal(t, test.expected.SameSite, deleted.SameSite)
+					assert.True(t, deleted.HttpOnly)
+				})
+			}
+		})
 	}
 }
 
 func TestCookieHandler_CheckCookie(t *testing.T) {
 	for _, kind := range cookieHandlerKinds {
-		t.Run("CheckCookie: valid cookie "+kind.name, func(t *testing.T) {
+		t.Run(kind.name, func(t *testing.T) {
 			handler := kind.newHandler()
 
 			r := newRequest()
-			r.AddCookie(setTestCookie(t, kind, handler, testCookieName, testCookieValue))
+			r.AddCookie(issuedTestCookie(t, kind, handler, testCookieName, testCookieValue))
 
 			got, err := handler.CheckCookie(r, testCookieName)
 			require.NoError(t, err)
 			assert.Equal(t, testCookieValue, got)
 		})
 	}
+}
+
+func TestCookieHandler_CheckCookie_MaxAge(t *testing.T) {
+	const maxAge = 60
+
+	synctest.Test(t, func(t *testing.T) {
+		handler := NewCookieHandler(testCookieKey, testCookieKey, WithMaxAge(maxAge))
+		cookie, err := handler.CreateCookie(testCookieName, testCookieValue)
+		require.NoError(t, err)
+		r := newCookieRequest(cookie)
+
+		got, err := handler.CheckCookie(r, testCookieName)
+		require.NoError(t, err, "fresh cookie must be accepted")
+		assert.Equal(t, testCookieValue, got)
+
+		time.Sleep((maxAge + 1) * time.Second)
+
+		got, err = handler.CheckCookie(r, testCookieName)
+		require.ErrorContains(t, err, "expired timestamp")
+		assert.Empty(t, got)
+	})
 }
 
 func TestCookieHandler_CheckCookie_Errors(t *testing.T) {
@@ -216,6 +257,20 @@ func TestCookieHandler_CheckCookie_Errors(t *testing.T) {
 				return nil
 			},
 			expectedErr: http.ErrNoCookie,
+		},
+		{
+			name: "tampered value",
+			cookie: func(_ *testing.T, valid *http.Cookie) *http.Cookie {
+				value := []byte(valid.Value)
+				i := len(value) / 2
+				if value[i] == 'A' {
+					value[i] = 'B'
+				} else {
+					value[i] = 'A'
+				}
+				return &http.Cookie{Name: valid.Name, Value: string(value)}
+			},
+			expectedErr: securecookie.ErrMacInvalid,
 		},
 		{
 			name: "signed with another key",
@@ -246,39 +301,66 @@ func TestCookieHandler_CheckCookie_Errors(t *testing.T) {
 		},
 	}
 	for _, kind := range cookieHandlerKinds {
-		for _, test := range tests {
-			t.Run("CheckCookie error reason: "+kind.name+" "+test.name, func(t *testing.T) {
-				handler := kind.newHandler()
-				validCookie := setTestCookie(t, kind, handler, testCookieName, testCookieValue)
+		t.Run(kind.name, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					handler := kind.newHandler()
+					validCookie := issuedTestCookie(t, kind, handler, testCookieName, testCookieValue)
 
-				r := newRequest()
-				if cookie := test.cookie(t, validCookie); cookie != nil {
-					r.AddCookie(cookie)
-				}
+					r := newRequest()
+					if cookie := test.cookie(t, validCookie); cookie != nil {
+						r.AddCookie(cookie)
+					}
 
-				got, err := handler.CheckCookie(r, testCookieName)
-				require.Error(t, err)
-				if test.expectedErr != nil {
-					assert.ErrorIs(t, err, test.expectedErr)
-				}
-				assert.Empty(t, got)
-			})
-		}
+					got, err := handler.CheckCookie(r, testCookieName)
+					require.Error(t, err)
+					if test.expectedErr != nil {
+						assert.ErrorIs(t, err, test.expectedErr)
+					}
+					assert.Empty(t, got)
+				})
+			}
+		})
 	}
 }
 
 func TestCookieHandler_CheckQueryCookie(t *testing.T) {
+	tests := []struct {
+		name       string
+		newRequest func() *http.Request
+	}{
+		{
+			name: "GET query parameter",
+			newRequest: func() *http.Request {
+				r := newRequest()
+				r.URL.RawQuery = url.Values{testCookieName: {testCookieValue}}.Encode()
+				return r
+			},
+		},
+		{
+			name: "POST form body without query string",
+			newRequest: func() *http.Request {
+				body := url.Values{testCookieName: {testCookieValue}}.Encode()
+				r := httptest.NewRequest(http.MethodPost, "https://example.com/", strings.NewReader(body))
+				r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				return r
+			},
+		},
+	}
 	for _, kind := range cookieHandlerKinds {
-		t.Run("CheckQueryCookie: cookie equals query parameter "+kind.name, func(t *testing.T) {
-			handler := kind.newHandler()
+		t.Run(kind.name, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					handler := kind.newHandler()
 
-			r := newRequest()
-			r.URL.RawQuery = url.Values{testCookieName: {testCookieValue}}.Encode()
-			r.AddCookie(setTestCookie(t, kind, handler, testCookieName, testCookieValue))
+					r := test.newRequest()
+					r.AddCookie(issuedTestCookie(t, kind, handler, testCookieName, testCookieValue))
 
-			got, err := handler.CheckQueryCookie(r, testCookieName)
-			require.NoError(t, err)
-			assert.Equal(t, testCookieValue, got)
+					got, err := handler.CheckQueryCookie(r, testCookieName)
+					require.NoError(t, err)
+					assert.Equal(t, testCookieValue, got)
+				})
+			}
 		})
 	}
 }
@@ -308,22 +390,24 @@ func TestCookieHandler_CheckQueryCookie_Errors(t *testing.T) {
 		},
 	}
 	for _, kind := range cookieHandlerKinds {
-		for _, test := range tests {
-			t.Run("CheckQueryCookie error reason: "+kind.name+" "+test.name, func(t *testing.T) {
-				handler := kind.newHandler()
+		t.Run(kind.name, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					handler := kind.newHandler()
 
-				r := newRequest()
-				r.URL.RawQuery = test.query.Encode()
-				if test.withCookie {
-					r.AddCookie(setTestCookie(t, kind, handler, testCookieName, testCookieValue))
-				}
+					r := newRequest()
+					r.URL.RawQuery = test.query.Encode()
+					if test.withCookie {
+						r.AddCookie(issuedTestCookie(t, kind, handler, testCookieName, testCookieValue))
+					}
 
-				got, err := handler.CheckQueryCookie(r, testCookieName)
+					got, err := handler.CheckQueryCookie(r, testCookieName)
 
-				require.EqualError(t, err, test.expectedErr)
-				assert.Empty(t, got)
-			})
-		}
+					require.EqualError(t, err, test.expectedErr)
+					assert.Empty(t, got)
+				})
+			}
+		})
 	}
 }
 
@@ -412,8 +496,14 @@ func TestCookieHandler_SecureCookies(t *testing.T) {
 }
 
 func TestCookieHandler_EncodeError(t *testing.T) {
-	// for some reason 2247 bytes is an upper limit for a value allowed due to
-	// `securecookie.SecurCookie.Encode()` (cookie name's length doesn't matter)
+	// The maximum length of a cookie is 4096 bytes, in total.
+	// For a secure cookie that means:
+	// 1. Serialize with gob: adds 8 bytes, so 2256.
+	// 2. Encrypt with AES-CTR: adds a 16-byte random IV in front, so 2272.
+	// 3. Base64: 2272 becomes 3032.
+	// 4. Add timestamp and signature: the format is timestamp|value|mac, which adds 11 bytes in front and a separator plus a 32-byte HMAC-SHA256 at the end, so 3076.
+	// 5. Base64 again: 3076 becomes 4104, which is more than 4096.
+
 	tooLong := strings.Repeat("a", 2248)
 
 	for _, kind := range cookieHandlerKinds {
