@@ -4,7 +4,7 @@ on:
   pull_request_target:
     types: [opened, reopened, edited, synchronize]
   issues:
-    types: [labeled, unlabeled, assigned, unassigned]
+    types: [labeled, unlabeled, assigned, unassigned, closed, reopened]
   workflow_dispatch:
     inputs:
       prs:
@@ -19,7 +19,7 @@ jobs:
     # the label name is also in .github/scripts/pr-issue-gate.jq
     if: >-
       github.event_name != 'issues' ||
-      github.event.action == 'assigned' || github.event.action == 'unassigned' ||
+      contains(fromJSON('["assigned","unassigned","closed","reopened"]'), github.event.action) ||
       github.event.label.name == 'accepted'
     # serialise per PR/issue so two runs cannot double-post the comment or race on the status
     concurrency:
