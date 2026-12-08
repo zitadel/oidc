@@ -228,6 +228,14 @@ func CallTokenExchangeEndpoint(ctx context.Context, request any, authFn any, cal
 	return tokenRes, nil
 }
 
+// NewSignerFromPrivateKeyByte creates a signer for JWT Profile assertions
+// from a PEM encoded private key, see [crypto.BytesToPrivateKey] for the
+// supported key types.
+//
+// ML-DSA keys (Go 1.27 or later) produce ML-DSA signed assertions. The OP in
+// this module does not accept those yet: it verifies JWT Profile assertions,
+// private_key_jwt client assertions and request objects with RS256, ES256 and
+// PS256 only. Use ML-DSA client keys only with OPs that support them.
 func NewSignerFromPrivateKeyByte(key []byte, keyID string) (jose.Signer, error) {
 	privateKey, algorithm, err := crypto.BytesToPrivateKey(key)
 	if err != nil {
