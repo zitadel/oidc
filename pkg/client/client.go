@@ -363,11 +363,23 @@ func CallDeviceAccessTokenEndpoint(ctx context.Context, request *DeviceAccessTok
 	return CallDeviceAccessTokenEndpointWithAuthFn(ctx, request, caller, nil)
 }
 
+// maxDeviceTokenTimeouts is how many token requests in a row may time out
+// before PollDeviceAccessTokenEndpointWithAuthFn gives up.
+const maxDeviceTokenTimeouts = 3
+
 // PollDeviceAccessTokenEndpointWithAuthFn polls the device access token endpoint, accepting an authFn for custom authentication.
 func PollDeviceAccessTokenEndpointWithAuthFn(ctx context.Context, interval time.Duration, request *DeviceAccessTokenRequest, caller TokenEndpointCaller, authFn any) (*oidc.AccessTokenResponse, error) {
 	ctx, span := Tracer.Start(ctx, "PollDeviceAccessTokenEndpoint")
 	defer span.End()
 
+	// "If no value is provided, clients MUST use 5 as the default."
+	// (RFC 8628, section 3.2) A non-positive interval would make the loop
+	// below spin, each request failing at once on an expired deadline.
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+
+	timeouts := 0
 	for {
 		timer := time.After(interval)
 		select {
@@ -382,16 +394,24 @@ func PollDeviceAccessTokenEndpointWithAuthFn(ctx context.Context, interval time.
 		if err == nil {
 			return resp, nil
 		}
-		if ctx.Err() != nil {
-			// The caller's context ended, not only this request.
-			return nil, err
-		}
 		if errors.Is(err, context.DeadlineExceeded) {
+			if ctx.Err() != nil {
+				// The caller's context ended, not only this request.
+				return nil, ctx.Err()
+			}
+			timeouts++
+			if timeouts >= maxDeviceTokenTimeouts {
+				return nil, err
+			}
 			// "On encountering a connection timeout, clients MUST unilaterally
-			// reduce their polling frequency before retrying." (RFC 8628, section 3.5)
-			interval += 5 * time.Second
+			// reduce their polling frequency before retrying. The use of an
+			// exponential backoff algorithm to achieve this, such as doubling
+			// the polling interval on every such connection timeout, is
+			// RECOMMENDED." (RFC 8628, section 3.5)
+			interval *= 2
 			continue
 		}
+		timeouts = 0
 		var target *oidc.Error
 		if !errors.As(err, &target) {
 			return nil, err
