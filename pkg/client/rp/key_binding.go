@@ -77,6 +77,12 @@ type KeyBindingRelyingParty interface {
 // Signer may be any [crypto.Signer], including an HSM-backed signer. alg must
 // be an asymmetric JWS algorithm supported by the signer's key.
 //
+// ML-DSA keys (Go 1.27 or later) make large DPoP proofs, because RFC 9449
+// requires the public key in every proof: about 5.9 KB for ML-DSA-44, 8.2 KB
+// for ML-DSA-65 and 11.1 KB for ML-DSA-87. ML-DSA-65 and ML-DSA-87 exceed the
+// common 8 KB request header limit of proxies such as nginx and Apache, which
+// then reject the token request with 400 Bad Request.
+//
 // Experimental: OpenID Connect Key Binding 1.0 is a draft standard.
 // This API may change or be removed without a major version bump.
 func WithKeyBinding(signer crypto.Signer, alg jose.SignatureAlgorithm) Option {
@@ -187,7 +193,8 @@ func isAsymmetricKeyBindingAlgorithm(alg jose.SignatureAlgorithm) bool {
 	case jose.RS256, jose.RS384, jose.RS512,
 		jose.PS256, jose.PS384, jose.PS512,
 		jose.ES256, jose.ES384, jose.ES512,
-		jose.EdDSA:
+		jose.EdDSA,
+		jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
 		return true
 	default:
 		return false
@@ -197,9 +204,10 @@ func isAsymmetricKeyBindingAlgorithm(alg jose.SignatureAlgorithm) bool {
 // keyBindingAlgMatchesKey reports whether alg can be produced by the public
 // key pub. For the standard Go key types the pairing is fully determined (an
 // EC key only matches the ES alg for its curve, an Ed25519 key only EdDSA, an
-// RSA key any RS*/PS* alg). For opaque or KMS-backed keys that do not expose a
-// standard public key type it falls back to requiring an asymmetric alg and
-// lets the signer reject a genuine mismatch.
+// ML-DSA key only the alg of its parameter set, an RSA key any RS*/PS* alg).
+// For opaque or KMS-backed keys that do not expose a standard public key type
+// it falls back to requiring an asymmetric alg and lets the signer reject a
+// genuine mismatch.
 func keyBindingAlgMatchesKey(alg jose.SignatureAlgorithm, pub crypto.PublicKey) bool {
 	switch key := pub.(type) {
 	case *rsa.PublicKey:
@@ -223,6 +231,11 @@ func keyBindingAlgMatchesKey(alg jose.SignatureAlgorithm, pub crypto.PublicKey) 
 	case ed25519.PublicKey:
 		return alg == jose.EdDSA
 	default:
+		// A nil or zero-value ML-DSA key yields ok with an empty alg, so it
+		// is rejected rather than treated as an opaque key.
+		if keyAlg, ok := mldsaPublicKeyAlgorithm(pub); ok {
+			return keyAlg != "" && alg == keyAlg
+		}
 		return isAsymmetricKeyBindingAlgorithm(alg)
 	}
 }
@@ -350,7 +363,7 @@ func keyBindingHTTPClient(client *http.Client, binding KeyBindingRelyingParty, c
 // The token is re-parsed here solely to reach the protected header and the
 // `cnf` claim, which the generic claims types do not expose.
 func verifyKeyBindingIDToken(token string, alg jose.SignatureAlgorithm, expectedJKT string) error {
-	signed, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{alg})
+	signed, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{alg})
 	if err != nil || len(signed.Signatures) != 1 {
 		return ErrKeyBindingIDToken
 	}

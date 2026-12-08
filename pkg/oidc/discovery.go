@@ -1,7 +1,16 @@
 package oidc
 
 const (
+	// DiscoveryEndpoint is the well-known path of the OpenID Provider
+	// Configuration, appended to the issuer URL.
+	// https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest
 	DiscoveryEndpoint = "/.well-known/openid-configuration"
+
+	// AuthorizationServerMetadataEndpoint is the well-known path of the
+	// OAuth 2.0 Authorization Server Metadata. The issuer's path,
+	// if any, is appended to it.
+	// https://datatracker.ietf.org/doc/html/rfc8414#section-3
+	AuthorizationServerMetadataEndpoint = "/.well-known/oauth-authorization-server"
 )
 
 type DiscoveryConfiguration struct {
@@ -50,6 +59,10 @@ type DiscoveryConfiguration struct {
 
 	// ResponseModesSupported contains a list of the OAuth 2.0 response_mode values that the OP supports. If omitted, the default value is ["query", "fragment"].
 	ResponseModesSupported []string `json:"response_modes_supported,omitempty"`
+
+	// AuthorizationResponseIssParameterSupported indicates whether the OP provides the iss parameter in the authorization response,
+	// as defined in RFC 9207. If omitted, the default value is false.
+	AuthorizationResponseIssParameterSupported bool `json:"authorization_response_iss_parameter_supported,omitempty"`
 
 	// GrantTypesSupported contains a list of the OAuth 2.0 grant_type values that the OP supports. If omitted, the default value is ["authorization_code", "implicit"].
 	GrantTypesSupported []GrantType `json:"grant_types_supported,omitempty"`

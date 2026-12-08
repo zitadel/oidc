@@ -521,7 +521,9 @@ func GenerateAndStoreCodeChallengeWithRequest(r *http.Request, w http.ResponseWr
 // but not received in the token response.
 var ErrMissingIDToken = errors.New("id_token missing")
 
-func verifyTokenResponse[C oidc.IDClaims](ctx context.Context, token *oauth2.Token, rp RelyingParty) (*oidc.Tokens[C], error) {
+// verifyTokenResponse verifies the ID token in a token response. Set refreshed for
+// the response to a refresh token request; see verifyIDToken for what changes.
+func verifyTokenResponse[C oidc.IDClaims](ctx context.Context, token *oauth2.Token, rp RelyingParty, refreshed bool) (*oidc.Tokens[C], error) {
 	ctx, span := client.Tracer.Start(ctx, "verifyTokenResponse")
 	defer span.End()
 
@@ -537,7 +539,7 @@ func verifyTokenResponse[C oidc.IDClaims](ctx context.Context, token *oauth2.Tok
 	if !ok || idTokenString == "" {
 		return &oidc.Tokens[C]{Token: token}, ErrMissingIDToken
 	}
-	idToken, err := VerifyTokens[C](ctx, token.AccessToken, idTokenString, rp.IDTokenVerifier())
+	idToken, err := verifyTokens[C](ctx, token.AccessToken, idTokenString, rp.IDTokenVerifier(), refreshed)
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +576,7 @@ func CodeExchange[C oidc.IDClaims](ctx context.Context, code string, rp RelyingP
 		return nil, err
 	}
 	oauthExchangeSpan.End()
-	return verifyTokenResponse[C](ctx, token, rp)
+	return verifyTokenResponse[C](ctx, token, rp, false)
 }
 
 // ClientCredentials requests an access token using the `client_credentials` grant,
@@ -923,7 +925,7 @@ func RefreshTokens[C oidc.IDClaims](ctx context.Context, rp RelyingParty, refres
 	if err != nil {
 		return nil, err
 	}
-	tokens, err := verifyTokenResponse[C](ctx, newToken, rp)
+	tokens, err := verifyTokenResponse[C](ctx, newToken, rp, true)
 	if err == nil || errors.Is(err, ErrMissingIDToken) {
 		// https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse
 		// ...except that it might not contain an id_token.
