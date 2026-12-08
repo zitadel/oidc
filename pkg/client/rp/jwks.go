@@ -296,7 +296,8 @@ func (r *remoteKeySet) fetchRemoteKeys(ctx context.Context) ([]jose.JSONWebKey, 
 type jsonWebKeySet jose.JSONWebKeySet
 
 // UnmarshalJSON overrides the default jose.JSONWebKeySet method to ignore any error
-// which might occur because of unknown key types (kty)
+// which might occur because of unknown key types (kty), and ML-DSA (AKP) keys
+// when this build cannot use them.
 func (k *jsonWebKeySet) UnmarshalJSON(data []byte) (err error) {
 	var raw rawJSONWebKeySet
 	err = json.Unmarshal(data, &raw)
@@ -309,6 +310,12 @@ func (k *jsonWebKeySet) UnmarshalJSON(data []byte) (err error) {
 			if errors.Is(err, jose.ErrUnsupportedKeyType) {
 				continue
 			}
+			// With Go 1.27 built against the FIPS 140-3 module v1.0.0,
+			// go-jose recognizes AKP keys but fails to create them, which
+			// is not ErrUnsupportedKeyType.
+			if !mldsaAvailable && isAKPKey(key) {
+				continue
+			}
 
 			return fmt.Errorf("oidc: failed to unmarshal key %d from set: %w", i, err)
 		}
@@ -316,6 +323,13 @@ func (k *jsonWebKeySet) UnmarshalJSON(data []byte) (err error) {
 		k.Keys = append(k.Keys, *webKey)
 	}
 	return nil
+}
+
+func isAKPKey(raw json.RawMessage) bool {
+	var key struct {
+		Kty string `json:"kty"`
+	}
+	return json.Unmarshal(raw, &key) == nil && key.Kty == "AKP"
 }
 
 type rawJSONWebKeySet struct {

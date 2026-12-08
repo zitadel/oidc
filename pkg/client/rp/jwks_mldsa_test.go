@@ -1,4 +1,4 @@
-//go:build go1.27
+//go:build go1.27 && !fips140v1.0
 
 package rp
 
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,7 +51,8 @@ func TestVerifyTokens_MLDSA(t *testing.T) {
 	}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		require.NoError(t, json.NewEncoder(w).Encode(jwks))
+		// Not require: FailNow must not be called from the server goroutine.
+		assert.NoError(t, json.NewEncoder(w).Encode(jwks))
 	}))
 	t.Cleanup(server.Close)
 
@@ -98,4 +100,62 @@ func TestVerifyTokens_MLDSA(t *testing.T) {
 		_, err := VerifyTokens[*oidc.IDTokenClaims](context.Background(), accessToken, idToken, newVerifier(string(jose.MLDSA65)))
 		assert.ErrorIs(t, err, oidc.ErrSignatureInvalid)
 	})
+}
+
+// TestRemoteKeySet_MLDSAParameterSetRotation re-publishes a kid with a key of
+// another ML-DSA parameter set. The cached key must not match the new alg, so
+// the key set fetches the keys again instead of failing on the cached key.
+func TestRemoteKeySet_MLDSAParameterSetRotation(t *testing.T) {
+	const kid = "rotating"
+	oldKey, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+	newKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+
+	var (
+		mu        sync.Mutex
+		published = oldKey.PublicKey()
+		fetches   int
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		fetches++
+		w.Header().Set("Content-Type", "application/json")
+		// Not require: FailNow must not be called from the server goroutine.
+		assert.NoError(t, json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+			{Key: published, KeyID: kid, Use: oidc.KeyUseSignature},
+		}}))
+	}))
+	t.Cleanup(server.Close)
+
+	sign := func(alg jose.SignatureAlgorithm, key *mldsa.PrivateKey) *jose.JSONWebSignature {
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: jose.JSONWebKey{Key: key, KeyID: kid}}, nil)
+		require.NoError(t, err)
+		signed, err := signer.Sign([]byte(string(alg)))
+		require.NoError(t, err)
+		compact, err := signed.CompactSerialize()
+		require.NoError(t, err)
+		jws, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{alg})
+		require.NoError(t, err)
+		return jws
+	}
+
+	keySet := NewRemoteKeySet(server.Client(), server.URL)
+
+	payload, err := keySet.VerifySignature(context.Background(), sign(jose.MLDSA44, oldKey))
+	require.NoError(t, err)
+	assert.Equal(t, "ML-DSA-44", string(payload))
+
+	mu.Lock()
+	published = newKey.PublicKey()
+	mu.Unlock()
+
+	payload, err = keySet.VerifySignature(context.Background(), sign(jose.MLDSA65, newKey))
+	require.NoError(t, err)
+	assert.Equal(t, "ML-DSA-65", string(payload))
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, 2, fetches)
 }

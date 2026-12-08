@@ -77,6 +77,12 @@ type KeyBindingRelyingParty interface {
 // Signer may be any [crypto.Signer], including an HSM-backed signer. alg must
 // be an asymmetric JWS algorithm supported by the signer's key.
 //
+// ML-DSA keys (Go 1.27 or later) make large DPoP proofs, because RFC 9449
+// requires the public key in every proof: about 5.9 KB for ML-DSA-44, 8.2 KB
+// for ML-DSA-65 and 11.1 KB for ML-DSA-87. ML-DSA-65 and ML-DSA-87 exceed the
+// common 8 KB request header limit of proxies such as nginx and Apache, which
+// then reject the token request with 400 Bad Request.
+//
 // Experimental: OpenID Connect Key Binding 1.0 is a draft standard.
 // This API may change or be removed without a major version bump.
 func WithKeyBinding(signer crypto.Signer, alg jose.SignatureAlgorithm) Option {
@@ -225,8 +231,10 @@ func keyBindingAlgMatchesKey(alg jose.SignatureAlgorithm, pub crypto.PublicKey) 
 	case ed25519.PublicKey:
 		return alg == jose.EdDSA
 	default:
-		if match, ok := mldsaKeyBindingAlgMatchesKey(alg, pub); ok {
-			return match
+		// A nil or zero-value ML-DSA key yields ok with an empty alg, so it
+		// is rejected rather than treated as an opaque key.
+		if keyAlg, ok := mldsaPublicKeyAlgorithm(pub); ok {
+			return keyAlg != "" && alg == keyAlg
 		}
 		return isAsymmetricKeyBindingAlgorithm(alg)
 	}

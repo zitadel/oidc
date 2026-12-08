@@ -9,25 +9,26 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-// mldsaKeyBindingAlgMatchesKey reports whether pub is an ML-DSA public key and,
-// if so, whether alg names its parameter set (RFC 9964).
-func mldsaKeyBindingAlgMatchesKey(alg jose.SignatureAlgorithm, pub crypto.PublicKey) (match, ok bool) {
+// mldsaPublicKeyAlgorithm reports whether pub is an ML-DSA public key and, if
+// so, returns the JWS algorithm of its parameter set (RFC 9964). The algorithm
+// is empty for a nil or zero-value key.
+func mldsaPublicKeyAlgorithm(pub crypto.PublicKey) (alg jose.SignatureAlgorithm, ok bool) {
 	key, ok := pub.(*mldsa.PublicKey)
 	if !ok {
-		return false, false
+		return "", false
 	}
 	// The zero value has no parameter set; calling Parameters on it panics.
 	if key == nil || *key == (mldsa.PublicKey{}) {
-		return false, true
+		return "", true
 	}
 	switch key.Parameters() {
 	case mldsa.MLDSA44():
-		return alg == jose.MLDSA44, true
+		return jose.MLDSA44, true
 	case mldsa.MLDSA65():
-		return alg == jose.MLDSA65, true
+		return jose.MLDSA65, true
 	case mldsa.MLDSA87():
-		return alg == jose.MLDSA87, true
+		return jose.MLDSA87, true
 	default:
-		return false, true
+		return "", true
 	}
 }

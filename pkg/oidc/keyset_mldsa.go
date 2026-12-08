@@ -8,6 +8,12 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 )
 
+// isMLDSAPublicKey reports whether key is an ML-DSA public key.
+func isMLDSAPublicKey(key any) bool {
+	_, ok := key.(*mldsa.PublicKey)
+	return ok
+}
+
 // mldsaKeyMatchesAlg reports whether key is an initialized ML-DSA public key
 // of the parameter set named by alg (ML-DSA-44, ML-DSA-65 or ML-DSA-87,
 // RFC 9964).

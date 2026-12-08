@@ -1,4 +1,4 @@
-//go:build go1.27
+//go:build go1.27 && !fips140v1.0
 
 package op_test
 
@@ -21,24 +21,24 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op/mock"
 )
 
-type mldsaSigningKey struct {
+type mldsa65SigningKey struct {
 	id  string
 	key *mldsa.PrivateKey
 }
 
-func (k mldsaSigningKey) SignatureAlgorithm() jose.SignatureAlgorithm { return jose.MLDSA65 }
-func (k mldsaSigningKey) Key() any                                    { return k.key }
-func (k mldsaSigningKey) ID() string                                  { return k.id }
+func (k mldsa65SigningKey) SignatureAlgorithm() jose.SignatureAlgorithm { return jose.MLDSA65 }
+func (k mldsa65SigningKey) Key() any                                    { return k.key }
+func (k mldsa65SigningKey) ID() string                                  { return k.id }
 
-type mldsaPublicKey struct {
+type mldsa65PublicKey struct {
 	id  string
 	key *mldsa.PublicKey
 }
 
-func (k mldsaPublicKey) ID() string                         { return k.id }
-func (k mldsaPublicKey) Algorithm() jose.SignatureAlgorithm { return jose.MLDSA65 }
-func (k mldsaPublicKey) Use() string                        { return oidc.KeyUseSignature }
-func (k mldsaPublicKey) Key() any                           { return k.key }
+func (k mldsa65PublicKey) ID() string                         { return k.id }
+func (k mldsa65PublicKey) Algorithm() jose.SignatureAlgorithm { return jose.MLDSA65 }
+func (k mldsa65PublicKey) Use() string                        { return oidc.KeyUseSignature }
+func (k mldsa65PublicKey) Key() any                           { return k.key }
 
 type idTokenRequest struct{}
 
@@ -63,8 +63,8 @@ func TestCreateIDToken_MLDSA(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	storage := mock.NewMockStorage(ctrl)
-	storage.EXPECT().SigningKey(gomock.Any()).Return(mldsaSigningKey{id: kid, key: key}, nil).AnyTimes()
-	storage.EXPECT().KeySet(gomock.Any()).Return([]op.Key{mldsaPublicKey{id: kid, key: key.PublicKey()}}, nil).AnyTimes()
+	storage.EXPECT().SigningKey(gomock.Any()).Return(mldsa65SigningKey{id: kid, key: key}, nil).AnyTimes()
+	storage.EXPECT().KeySet(gomock.Any()).Return([]op.Key{mldsa65PublicKey{id: kid, key: key.PublicKey()}}, nil).AnyTimes()
 	client := mock.NewMockClient(ctrl)
 	client.EXPECT().ClockSkew().Return(time.Duration(0)).AnyTimes()
 	client.EXPECT().RestrictAdditionalIdTokenScopes().Return(func(scopes []string) []string { return scopes }).AnyTimes()

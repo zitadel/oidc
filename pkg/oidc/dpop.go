@@ -136,6 +136,11 @@ func ValidateDPoPKeyStrength(key any) error {
 		default:
 			return fmt.Errorf("EC curve %s is not allowed", k.Curve.Params().Name)
 		}
+	default:
+		if isMLDSAPublicKey(key) {
+			// Every ML-DSA parameter set (44, 65, 87) is allowed.
+			return nil
+		}
 	}
 	return nil
 }
