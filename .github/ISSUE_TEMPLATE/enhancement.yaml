@@ -37,16 +37,6 @@ body:
     attributes:
       label: Version
       description: Which version of the OIDC Library are you using.
-  - type: dropdown
-    id: environment
-    attributes:
-      label: Environment
-      description: How do you use ZITADEL?
-      options:
-      - ZITADEL Cloud
-      - Self-hosted
-    validations:
-      required: true
   - type: textarea
     id: additional
     attributes:
