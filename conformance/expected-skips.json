@@ -1,0 +1,14 @@
+[
+  {
+    "test-name": "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "the OP does not support unsigned request objects (alg none)"
+  },
+  {
+    "test-name": "oidcc-ensure-request-object-with-redirect-uri",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "the OP does not support unsigned request objects (alg none)"
+  }
+]

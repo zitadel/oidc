@@ -1,0 +1,63 @@
+# Runs the OpenID Foundation conformance suite against the example OP.
+# Use run.sh instead of starting this file directly; it also fetches the
+# suite's test runner scripts and executes the test plans.
+name: zitadel-oidc-conformance
+
+services:
+  mongodb:
+    image: mongo:6.0.13
+
+  server:
+    image: registry.gitlab.com/openid/conformance-suite:${CONFORMANCE_SUITE_VERSION:-release-v5.3.1}
+    environment:
+      BASE_URL: https://localhost.emobix.co.uk:8443
+      BASE_MTLS_URL: https://localhost.emobix.co.uk:8444
+      MONGODB_HOST: mongodb
+      SPRING_PROFILES_ACTIVE: dev
+      # The suite's own login is disabled in dev mode, but the providers must
+      # still be configured for the server to start.
+      OIDC_GOOGLE_CLIENTID: google-client
+      OIDC_GOOGLE_SECRET: google-secret
+      OIDC_GITLAB_CLIENTID: gitlab-client
+      OIDC_GITLAB_SECRET: gitlab-secret
+    depends_on:
+      - mongodb
+
+  nginx:
+    image: registry.gitlab.com/openid/conformance-suite/nginx:${CONFORMANCE_SUITE_VERSION:-release-v5.3.1}
+    ports:
+      - "8443:8443"
+    networks:
+      default:
+        aliases:
+          # The suite redirects the browser back to its public hostname, which
+          # must resolve to nginx from within the compose network.
+          - localhost.emobix.co.uk
+    depends_on:
+      - server
+
+  op:
+    build:
+      context: ..
+      dockerfile: conformance/op/Dockerfile
+    environment:
+      ISSUER: https://op:9998/
+      REDIRECT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc/callback
+    ports:
+      - "9998:9998"
+
+  runner:
+    image: python:3.13-slim
+    profiles: ["runner"]
+    working_dir: /conformance
+    environment:
+      CONFORMANCE_SERVER: https://localhost.emobix.co.uk:8443/
+      CONFORMANCE_SERVER_MTLS: https://localhost.emobix.co.uk:8444/
+      CONFORMANCE_DEV_MODE: "1"
+      PYTHONUNBUFFERED: "1"
+      HOME: /tmp
+    volumes:
+      - .:/conformance
+    depends_on:
+      - nginx
+      - op

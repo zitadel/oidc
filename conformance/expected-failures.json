@@ -1,0 +1,194 @@
+[
+  {
+    "test-name": "oidcc-server",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "EnsureIdTokenDoesNotContainNonRequestedClaims",
+    "expected-result": "warning",
+    "comment": "the OP adds the client_id claim to id_tokens"
+  },
+  {
+    "test-name": "oidcc-ensure-request-with-acr-values-succeeds",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "ValidateIdTokenACRClaimAgainstAcrValuesRequest",
+    "expected-result": "warning",
+    "comment": "the example OP does not return an acr claim"
+  },
+  {
+    "test-name": "oidcc-codereuse-30seconds",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "EnsureHttpStatusCodeIs4xx",
+    "expected-result": "warning",
+    "comment": "the example OP does not revoke tokens issued for an authorization code that is used twice"
+  },
+  {
+    "test-name": "oidcc-claims-essential",
+    "variant": {
+      "response_type": "code"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "EnsureUserInfoContainsName",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-claims-essential",
+    "variant": {
+      "response_type": "id_token token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "EnsureUserInfoContainsName",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-claims-essential",
+    "variant": {
+      "response_type": "id_token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "EnsureIdTokenContainsName",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-profile",
+    "variant": {
+      "response_type": "code"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-profile",
+    "variant": {
+      "response_type": "id_token token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-profile",
+    "variant": {
+      "response_type": "id_token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-address",
+    "variant": {
+      "response_type": "code"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-address",
+    "variant": {
+      "response_type": "id_token token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-address",
+    "variant": {
+      "response_type": "id_token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-phone",
+    "variant": {
+      "response_type": "code"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-phone",
+    "variant": {
+      "response_type": "id_token token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-phone",
+    "variant": {
+      "response_type": "id_token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-all",
+    "variant": {
+      "response_type": "code"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-all",
+    "variant": {
+      "response_type": "id_token token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  },
+  {
+    "test-name": "oidcc-scope-all",
+    "variant": {
+      "response_type": "id_token"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
+    "expected-result": "warning",
+    "comment": "the example user does not have values for all standard claims"
+  }
+]
