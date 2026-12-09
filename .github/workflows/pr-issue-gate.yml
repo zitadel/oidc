@@ -1,0 +1,46 @@
+name: PR issue gate
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+  issues:
+    types: [labeled, unlabeled, assigned, unassigned, closed, reopened]
+  workflow_dispatch:
+    inputs:
+      prs:
+        description: Space-separated PR numbers to re-check
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  check:
+    # the label name is also in .github/scripts/pr-issue-gate.jq
+    if: >-
+      github.event_name != 'issues' ||
+      contains(fromJSON('["assigned","unassigned","closed","reopened"]'), github.event.action) ||
+      github.event.label.name == 'accepted'
+    # serialise per PR/issue so two runs cannot double-post the comment or race on the status
+    concurrency:
+      group: pr-issue-gate-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      issues: read
+    steps:
+      # on pull_request_target this is the base branch; never check out or run PR head code
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARGS: >-
+            ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number
+             || github.event_name == 'issues' && format('--issue {0}', github.event.issue.number)
+             || inputs.prs }}
+        run: read -ra args <<<"$ARGS" && .github/scripts/pr-issue-gate.sh "${args[@]}"
