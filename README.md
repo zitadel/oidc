@@ -58,7 +58,7 @@ go run github.com/zitadel/oidc/v3/example/server
 CLIENT_ID=web CLIENT_SECRET=secret ISSUER=http://localhost:9998/ SCOPES="openid profile" PORT=9999 go run github.com/zitadel/oidc/v3/example/client/app
 ```
 
-- open http://localhost:9999/login in your browser
+- open http://127.0.0.1:9999/login in your browser
 - you will be redirected to op server and the login UI
 - login with user `test-user@localhost` and password `verysecure`
 - the OP will redirect you to the client app, which displays the user info
