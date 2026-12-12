@@ -61,7 +61,7 @@ func TestCreateTokenResponseAudiences(t *testing.T) {
 		want    []string
 	}{
 		{"legacy request", audienceTokenRequest{}, []string{audienceAPI, audienceClientID}},
-		{"nil audience uses legacy behavior", separateAudienceRequest{}, []string{audienceAPI, audienceClientID}},
+		{"nil audience uses the client ID", separateAudienceRequest{}, []string{audienceClientID}},
 		{"empty audience uses the client ID", separateAudienceRequest{idAudience: []string{}}, []string{audienceClientID}},
 		{"explicit audience includes the client ID", separateAudienceRequest{idAudience: []string{"second-rp"}}, []string{"second-rp", audienceClientID}},
 		{"explicit audience does not duplicate the client ID", separateAudienceRequest{idAudience: []string{audienceClientID}}, []string{audienceClientID}},
