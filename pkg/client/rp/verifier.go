@@ -89,7 +89,7 @@ func verifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenV
 		return nilClaims, err
 	}
 
-	if err = oidc.CheckExpiration(claims, v.Offset); err != nil {
+	if err = oidc.CheckExpirationWithLeeway(claims, v.Offset, v.ExpirationLeeway); err != nil {
 		return nilClaims, err
 	}
 
@@ -174,6 +174,16 @@ func WithIssuedAtOffset(offset time.Duration) VerifierOption {
 }
 
 // WithIssuedAtMaxAge provides the ability to define the maximum duration between iat and now
+// WithExpirationLeeway accepts an ID token until leeway after its exp, to
+// allow for clock skew between the RP and the OP. Once it is set, the offset
+// from WithIssuedAtOffset applies only to the iat check, so that a large
+// offset for iat no longer makes tokens expire early.
+func WithExpirationLeeway(leeway time.Duration) VerifierOption {
+	return func(v *IDTokenVerifier) {
+		v.ExpirationLeeway = leeway
+	}
+}
+
 func WithIssuedAtMaxAge(maxAge time.Duration) VerifierOption {
 	return func(v *IDTokenVerifier) {
 		v.MaxAgeIAT = maxAge
