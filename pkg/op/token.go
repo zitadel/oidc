@@ -200,17 +200,15 @@ type IDTokenRequest interface {
 
 // IDTokenAudienceProvider can be implemented by an IDTokenRequest to specify
 // the ID token audience independently of the access token audience.
-// A nil audience uses GetAudience; an empty, non-nil audience uses only
-// the client ID. The client ID is always included in the ID token audience.
+// A nil or empty audience uses only the client ID, which is always included.
+// Requests that do not implement this interface use GetAudience.
 type IDTokenAudienceProvider interface {
 	GetIDTokenAudience() []string
 }
 
 func idTokenAudience(request IDTokenRequest) []string {
 	if provider, ok := request.(IDTokenAudienceProvider); ok {
-		if audience := provider.GetIDTokenAudience(); audience != nil {
-			return slices.Clone(audience)
-		}
+		return slices.Clone(provider.GetIDTokenAudience())
 	}
 	return request.GetAudience()
 }
