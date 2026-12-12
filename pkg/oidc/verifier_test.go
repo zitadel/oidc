@@ -404,3 +404,57 @@ func TestCheckAuthTime(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckExpirationWithLeeway(t *testing.T) {
+	tests := []struct {
+		name    string
+		exp     time.Duration
+		offset  time.Duration
+		leeway  time.Duration
+		wantErr error
+	}{
+		{
+			name:   "valid, no leeway",
+			exp:    time.Minute,
+			offset: time.Second,
+		},
+		{
+			name:    "offset past exp, no leeway",
+			exp:     time.Minute,
+			offset:  2 * time.Minute,
+			wantErr: ErrExpired,
+		},
+		{
+			name:   "leeway replaces offset",
+			exp:    time.Minute,
+			offset: 2 * time.Minute,
+			leeway: time.Second,
+		},
+		{
+			name:   "expired within leeway",
+			exp:    -30 * time.Second,
+			leeway: time.Minute,
+		},
+		{
+			name:    "expired beyond leeway",
+			exp:     -2 * time.Minute,
+			leeway:  time.Minute,
+			wantErr: ErrExpired,
+		},
+		{
+			name:    "missing exp",
+			leeway:  time.Minute,
+			wantErr: ErrExpired,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claims := &TokenClaims{}
+			if tt.exp != 0 {
+				claims.Expiration = FromTime(time.Now().Add(tt.exp))
+			}
+			err := CheckExpirationWithLeeway(claims, tt.offset, tt.leeway)
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}

@@ -52,7 +52,7 @@ func VerifyAccessToken[C oidc.Claims](ctx context.Context, token string, v *Acce
 		return nilClaims, err
 	}
 
-	if err = oidc.CheckExpiration(claims, v.Offset); err != nil {
+	if err = oidc.CheckExpirationWithLeeway(claims, v.Offset, v.ExpirationLeeway); err != nil {
 		return nilClaims, err
 	}
 
