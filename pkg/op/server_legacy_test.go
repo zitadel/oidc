@@ -156,3 +156,101 @@ func TestAuthCallbackURL_EscapesRequestID(t *testing.T) {
 		})
 	}
 }
+
+// LegacyServer.CodeExchange checks PKCE for every client, as op.Provider does:
+// a confidential client cannot leave out the code_verifier of a code issued
+// with a code_challenge, nor send one for a code issued without (downgrade).
+// RFC 9700 section 2.1.1.
+func TestLegacyServer_CodeExchange_PKCE(t *testing.T) {
+	const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+	tests := []struct {
+		name            string
+		code            string
+		challenge       string
+		verifier        string
+		wantStatus      int
+		wantError       string
+		wantDescription string
+	}{
+		{
+			name:            "confidential client omits the code_verifier of a code with a code_challenge",
+			code:            "pkce-code-1",
+			challenge:       challenge,
+			wantStatus:      http.StatusBadRequest,
+			wantError:       string(oidc.InvalidRequest),
+			wantDescription: "code_verifier required",
+		},
+		{
+			name:            "confidential client sends a code_verifier for a code without a code_challenge",
+			code:            "pkce-code-2",
+			verifier:        verifier,
+			wantStatus:      http.StatusBadRequest,
+			wantError:       string(oidc.InvalidRequest),
+			wantDescription: "code_verifier unexpectedly provided",
+		},
+		{
+			name:       "confidential client sends the matching code_verifier",
+			code:       "pkce-code-3",
+			challenge:  challenge,
+			verifier:   verifier,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "confidential client without PKCE on either side",
+			code:       "pkce-code-4",
+			wantStatus: http.StatusOK,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := op.RegisterLegacyServer(
+				op.NewLegacyServer(testProvider, *op.DefaultEndpoints),
+				op.AuthorizeCallbackHandler(testProvider),
+			)
+			storage := testProvider.Storage().(routesTestStorage)
+			ctx := op.ContextWithIssuer(context.Background(), testIssuer)
+
+			authRequest := &oidc.AuthRequest{
+				ClientID:     "web",
+				RedirectURI:  "https://example.com",
+				Scopes:       oidc.SpaceDelimitedArray{oidc.ScopeOpenID},
+				ResponseType: oidc.ResponseTypeCode,
+			}
+			if tt.challenge != "" {
+				authRequest.CodeChallenge = tt.challenge
+				authRequest.CodeChallengeMethod = oidc.CodeChallengeMethodS256
+			}
+			authReq, err := storage.CreateAuthRequest(ctx, authRequest, "id1")
+			require.NoError(t, err)
+			require.NoError(t, storage.AuthRequestDone(authReq.GetID()))
+			require.NoError(t, storage.SaveAuthCode(ctx, authReq.GetID(), tt.code))
+
+			form := url.Values{
+				"grant_type":   {string(oidc.GrantTypeCode)},
+				"code":         {tt.code},
+				"redirect_uri": {"https://example.com"},
+			}
+			if tt.verifier != "" {
+				form.Set("code_verifier", tt.verifier)
+			}
+			req := httptest.NewRequest(http.MethodPost, testProvider.TokenEndpoint().Absolute(testIssuer), strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth("web", "secret")
+			rec := httptest.NewRecorder()
+			server.ServeHTTP(rec, req)
+
+			resp := rec.Result()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantStatus, resp.StatusCode, "body: %s", body)
+			if tt.wantError == "" {
+				return
+			}
+			var errResp oidc.Error
+			require.NoError(t, json.Unmarshal(body, &errResp))
+			assert.Equal(t, tt.wantError, string(errResp.ErrorType))
+			assert.Equal(t, tt.wantDescription, errResp.Description)
+		})
+	}
+}

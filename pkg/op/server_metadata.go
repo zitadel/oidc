@@ -40,6 +40,9 @@ type MetadataServer interface {
 	// for the issuer named by the request.
 	// https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig
 	// The recommended Response Data type is [oidc.DiscoveryConfiguration].
+	// It should publish code_challenge_methods_supported, so that clients can
+	// detect PKCE support (RFC 9700 section 2.1.1). The same applies to
+	// AuthorizationServerMetadata.
 	OpenIDConfiguration(context.Context, *Request[MetadataRequest]) (*Response, error)
 
 	// AuthorizationServerMetadata returns the OAuth 2.0 Authorization Server

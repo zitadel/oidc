@@ -96,6 +96,19 @@ func WithEncoder(encoder httphelper.Encoder) ServerOption {
 	}
 }
 
+// WithPKCERequiredForPublicClients makes the authorization endpoint refuse a
+// response_type=code request without a code_challenge from a public client,
+// one whose token endpoint auth method is "none". The request is answered with
+// invalid_request at its validated redirect_uri, as RFC 7636 section 4.4.1
+// describes and RFC 9700 section 2.1.1 requires for public clients.
+// Implicit response types issue no code and are not affected.
+// Without this option such requests are accepted, as before.
+func WithPKCERequiredForPublicClients() ServerOption {
+	return func(s *webServer) {
+		s.pkceRequiredForPublicClients = true
+	}
+}
+
 // WithServerCORSOptions sets the CORS policy for the Server's router.
 func WithServerCORSOptions(opts *cors.Options) ServerOption {
 	return func(s *webServer) {
@@ -317,6 +330,9 @@ type webServer struct {
 	// MetadataHandler handle tenants only when it was.
 	tenantPrefix string
 	tenantSet    bool
+
+	// pkceRequiredForPublicClients is set by WithPKCERequiredForPublicClients.
+	pkceRequiredForPublicClients bool
 }
 
 func (s *webServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -504,6 +520,10 @@ func (s *webServer) authorizeWithValidRedirectURI(ctx context.Context, cr *Clien
 	}
 	if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
 		return nil, err
+	}
+	if s.pkceRequiredForPublicClients && authReq.ResponseType == oidc.ResponseTypeCode &&
+		authReq.CodeChallenge == "" && cr.Client.AuthMethod() == oidc.AuthMethodNone {
+		return nil, oidc.ErrInvalidRequest().WithDescription("code_challenge required")
 	}
 	return s.server.Authorize(ctx, cr)
 }
