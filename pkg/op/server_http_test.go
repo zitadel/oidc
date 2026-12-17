@@ -1635,3 +1635,75 @@ func Test_decodeRequest(t *testing.T) {
 		})
 	}
 }
+
+// WithPKCERequiredForPublicClients refuses a code request without a
+// code_challenge from a public client at its redirect_uri, and changes
+// nothing else. RFC 9700 section 2.1.1, RFC 7636 section 4.4.1.
+func Test_webServer_authorizeHandler_pkceRequired(t *testing.T) {
+	publicImplicit := newClient(clientTypeNative)
+	publicImplicit.responseTypes = append(publicImplicit.responseTypes, oidc.ResponseTypeIDToken)
+	const state = "state-1044"
+	tests := []struct {
+		name         string
+		option       bool
+		client       *testClient
+		responseType oidc.ResponseType
+		challenge    bool
+		wantError    string
+	}{
+		{name: "option on, public client, code, no challenge", option: true, client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, wantError: string(oidc.InvalidRequest)},
+		{name: "option on, public client, code, with challenge", option: true, client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option on, confidential client, code, no challenge", option: true, client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode},
+		{name: "option on, confidential client, code, with challenge", option: true, client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option on, public client, implicit, no challenge", option: true, client: publicImplicit, responseType: oidc.ResponseTypeIDToken},
+		{name: "option on, confidential client, implicit, no challenge", option: true, client: newClient(clientTypeUserAgent), responseType: oidc.ResponseTypeIDToken},
+		{name: "option off, public client, code, no challenge", client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode},
+		{name: "option off, public client, code, with challenge", client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option off, confidential client, code, no challenge", client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode},
+		{name: "option off, public client, implicit, no challenge", client: publicImplicit, responseType: oidc.ResponseTypeIDToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := url.Values{
+				"client_id":     []string{tt.client.GetID()},
+				"response_type": []string{string(tt.responseType)},
+				"scope":         []string{"openid"},
+				"redirect_uri":  []string{"https://registered.com/callback"},
+				"state":         []string{state},
+				"nonce":         []string{"nonce-1044"},
+			}
+			if tt.challenge {
+				query.Set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+				query.Set("code_challenge_method", string(oidc.CodeChallengeMethodS256))
+			}
+			s := &webServer{
+				server:  &redirectingAuthorizer{requestVerifier{client: tt.client}},
+				decoder: testDecoder,
+				encoder: testEncoder,
+			}
+			if tt.option {
+				WithPKCERequiredForPublicClients()(s)
+			}
+			w := httptest.NewRecorder()
+			s.authorizeHandler(w, httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil))
+
+			res := w.Result()
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusFound, res.StatusCode, "body: %s", body)
+			location := res.Header.Get("Location")
+			if tt.wantError == "" {
+				// Accepted: Authorize ran and sent the user to the login page.
+				assert.Equal(t, "/login?id=authReqID", location)
+				return
+			}
+			target, err := url.Parse(location)
+			require.NoError(t, err)
+			assert.Equal(t, "https://registered.com/callback", target.Scheme+"://"+target.Host+target.Path)
+			params := target.Query()
+			assert.Equal(t, tt.wantError, params.Get("error"))
+			assert.Equal(t, "code_challenge required", params.Get("error_description"))
+			assert.Equal(t, state, params.Get("state"))
+		})
+	}
+}
