@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -1446,7 +1447,7 @@ func TestAuthResponseCode(t *testing.T) {
 			res: res{
 				wantCode:               http.StatusOK,
 				wantCacheControlHeader: "no-store",
-				wantBody:               "<!doctype html>\n<html>\n<head><meta charset=\"UTF-8\" /></head>\n<body onload=\"javascript:document.forms[0].submit()\">\n<form method=\"post\" action=\"https://example.com/callback\">\n<input type=\"hidden\" name=\"state\" value=\"state1\"/>\n<input type=\"hidden\" name=\"code\" value=\"id1\" />\n\n\n\n\n</form>\n</body>\n</html>",
+				wantBody:               "<!doctype html>\n<html>\n<head><meta charset=\"UTF-8\" /></head>\n<body onload=\"javascript:document.forms[0].submit()\">\n<form method=\"post\" action=\"https://example.com/callback\">\n<input type=\"hidden\" name=\"code\" value=\"id1\" />\n<input type=\"hidden\" name=\"state\" value=\"state1\" />\n</form>\n</body>\n</html>",
 			},
 		},
 	}
@@ -1463,6 +1464,66 @@ func TestAuthResponseCode(t *testing.T) {
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 			assert.Equal(t, tt.res.wantBody, string(body))
+		})
+	}
+}
+
+// formPostInput matches the hidden inputs of the form_post page.
+var formPostInput = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value="([^"]*)"\s*/>`)
+
+// TestAuthResponseFormPost_postsAllResponseParameters checks that the
+// form_post page posts every parameter of the response, as the query and
+// fragment response modes do.
+func TestAuthResponseFormPost_postsAllResponseParameters(t *testing.T) {
+	tests := []struct {
+		name     string
+		response any
+		want     url.Values
+	}{
+		{
+			name: "code with session_state",
+			response: &op.CodeResponseType{
+				Code:         "code1",
+				State:        "state1",
+				SessionState: "session1",
+			},
+			want: url.Values{
+				"code":          {"code1"},
+				"state":         {"state1"},
+				"session_state": {"session1"},
+			},
+		},
+		{
+			name: "token with scope",
+			response: &oidc.AccessTokenResponse{
+				AccessToken: "at1",
+				TokenType:   oidc.BearerToken,
+				ExpiresIn:   300,
+				IDToken:     "idt1",
+				State:       "state1",
+				Scope:       oidc.SpaceDelimitedArray{oidc.ScopeOpenID, oidc.ScopeProfile},
+			},
+			want: url.Values{
+				"access_token": {"at1"},
+				"token_type":   {oidc.BearerToken},
+				"expires_in":   {"300"},
+				"id_token":     {"idt1"},
+				"state":        {"state1"},
+				"scope":        {"openid profile"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			err := op.AuthResponseFormPost(w, "https://example.com/callback", tt.response, oidc.NewEncoder())
+			require.NoError(t, err)
+
+			got := url.Values{}
+			for _, m := range formPostInput.FindAllStringSubmatch(w.Body.String(), -1) {
+				got.Add(m[1], m[2])
+			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
