@@ -77,6 +77,11 @@ type Verifier struct {
 	AZP               AZPVerifier
 	KeySet            KeySet
 	Nonce             func(ctx context.Context) string
+
+	// ExpirationLeeway, when positive, accepts a token until this long after
+	// its exp, to allow for clock skew, and Offset no longer applies to the
+	// expiration check. When it is zero or less, the exp check uses Offset as before.
+	ExpirationLeeway time.Duration
 }
 
 // ISSVerifier specifies the function to be used by the `DefaultVerifier` for validating the iss claim

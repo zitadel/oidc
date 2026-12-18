@@ -89,7 +89,7 @@ func verifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenV
 		return nilClaims, err
 	}
 
-	if err = oidc.CheckExpiration(claims, v.Offset); err != nil {
+	if err = oidc.CheckExpiration(claims, expirationOffset(v.Offset, v.ExpirationLeeway)); err != nil {
 		return nilClaims, err
 	}
 
@@ -166,10 +166,23 @@ func WithISSVerifier(verifier oidc.ISSVerifier) VerifierOption {
 }
 
 // WithIssuedAtOffset mitigates the risk of iat to be in the future
-// because of clock skews with the ability to add an offset to the current time
+// because of clock skews with the ability to add an offset to the current time.
+// Unless WithExpirationLeeway is set, the offset also applies to the exp check,
+// so a larger offset makes tokens expire earlier.
 func WithIssuedAtOffset(offset time.Duration) VerifierOption {
 	return func(v *IDTokenVerifier) {
 		v.Offset = offset
+	}
+}
+
+// WithExpirationLeeway accepts an ID token until leeway after its exp, to
+// allow for clock skew between the RP and the OP. When leeway is positive,
+// the offset from WithIssuedAtOffset applies only to the iat check, so that a
+// large offset for iat no longer makes tokens expire early. A leeway of zero
+// or less keeps the previous behavior, where the offset also applies to exp.
+func WithExpirationLeeway(leeway time.Duration) VerifierOption {
+	return func(v *IDTokenVerifier) {
+		v.ExpirationLeeway = leeway
 	}
 }
 
@@ -213,4 +226,15 @@ func WithSupportedSigningAlgorithms(algs ...string) VerifierOption {
 	return func(v *IDTokenVerifier) {
 		v.SupportedSignAlgs = algs
 	}
+}
+
+// expirationOffset returns the offset to pass to oidc.CheckExpiration. A
+// positive leeway accepts a token until leeway after its exp, in place of
+// offset, which is added to the current time and so shortens the token's
+// lifetime instead.
+func expirationOffset(offset, leeway time.Duration) time.Duration {
+	if leeway > 0 {
+		return -leeway
+	}
+	return offset
 }

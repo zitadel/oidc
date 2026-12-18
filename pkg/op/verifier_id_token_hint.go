@@ -72,7 +72,7 @@ func VerifyIDTokenHint[C oidc.Claims](ctx context.Context, token string, v *IDTo
 		return nilClaims, err
 	}
 
-	if err = oidc.CheckExpiration(claims, v.Offset); err != nil {
+	if err = oidc.CheckExpiration(claims, expirationOffset(v.Offset, v.ExpirationLeeway)); err != nil {
 		return claims, IDTokenHintExpiredError{err}
 	}
 
