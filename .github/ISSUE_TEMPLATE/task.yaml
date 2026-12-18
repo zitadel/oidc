@@ -1,0 +1,11 @@
+name: Task (maintainers)
+description: "Maintainers only: a specific piece of work, optionally with a rough implementation plan."
+type: Task
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Task
+      description: Free form. Describe what needs to be done, and how if you already know.
+    validations:
+      required: true
