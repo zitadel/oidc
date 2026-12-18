@@ -27,7 +27,7 @@ type Storage interface {
 
 var requestCounter atomic.Uint64
 
-// SetupServer creates an OIDC server with Issuer=http://localhost:<port>
+// SetupServer creates an OIDC server with Issuer=http://127.0.0.1:<port>
 //
 // Use one of the pre-made clients in storage/clients.go or register a new one.
 func SetupServer(issuer string, storage Storage, logger *slog.Logger, wrapServer bool, extraOptions ...op.Option) chi.Router {
@@ -83,7 +83,7 @@ func SetupServer(issuer string, storage Storage, logger *slog.Logger, wrapServer
 	// we register the http handler of the OP on the root, so that the discovery endpoint (/.well-known/openid-configuration)
 	// is served on the correct path
 	//
-	// if your issuer ends with a path (e.g. http://localhost:9998/custom/path/),
+	// if your issuer ends with a path (e.g. http://127.0.0.1:9998/custom/path/),
 	// then you would have to set the path prefix (/custom/path/)
 	router.Mount("/", handler)
 

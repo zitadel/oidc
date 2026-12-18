@@ -13,7 +13,7 @@ import (
 
 func getUserStore(cfg *config.Config) (storage.UserStore, error) {
 	if cfg.UsersFile == "" {
-		return storage.NewUserStore(fmt.Sprintf("http://localhost:%s/", cfg.Port)), nil
+		return storage.NewUserStore(fmt.Sprintf("http://127.0.0.1:%s/", cfg.Port)), nil
 	}
 	return storage.StoreFromFile(cfg.UsersFile)
 }
@@ -27,8 +27,10 @@ func main() {
 		}),
 	)
 
-	//which gives us the issuer: http://localhost:9998/
-	issuer := fmt.Sprintf("http://localhost:%s/", cfg.Port)
+	//which gives us the issuer: http://127.0.0.1:9998/
+	//it uses the same host as the example client app, so that cookies and the
+	//form_post response mode work across the two
+	issuer := fmt.Sprintf("http://127.0.0.1:%s/", cfg.Port)
 
 	storage.RegisterClients(
 		storage.NativeClient("native", cfg.RedirectURI...),

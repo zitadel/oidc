@@ -20,7 +20,8 @@ const (
 
 var (
 	hostnames = []string{
-		"localhost",  //note that calling 127.0.0.1 / ::1 won't work as the hostname does not match
+		"127.0.0.1",  //the host the example client app uses
+		"localhost",  //note that calling ::1 won't work as the hostname does not match
 		"oidc.local", //add this to your hosts file (pointing to 127.0.0.1)
 		//feel free to add more...
 	}
