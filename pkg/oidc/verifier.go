@@ -80,7 +80,7 @@ type Verifier struct {
 
 	// ExpirationLeeway, when positive, accepts a token until this long after
 	// its exp, to allow for clock skew, and Offset no longer applies to the
-	// expiration check. When it is zero, the exp check uses Offset as before.
+	// expiration check. When it is zero or less, the exp check uses Offset as before.
 	ExpirationLeeway time.Duration
 }
 
@@ -253,20 +253,6 @@ func CheckExpiration(claims Claims, offset time.Duration) error {
 		return ErrExpired
 	}
 	return nil
-}
-
-// CheckExpirationWithLeeway is CheckExpiration for a verifier that may set
-// a leeway for exp. A positive leeway accepts the token until leeway after
-// its exp, in place of offset. Offset is added to the current time, so a
-// larger offset, such as one set to accept an iat from a clock that runs
-// ahead, makes the token expire earlier; the leeway does the opposite.
-// "Implementers MAY provide for some small leeway, usually no more than a
-// few minutes, to account for clock skew." (OpenID Connect Core 1.0, section 2)
-func CheckExpirationWithLeeway(claims Claims, offset, leeway time.Duration) error {
-	if leeway > 0 {
-		offset = -leeway
-	}
-	return CheckExpiration(claims, offset)
 }
 
 func CheckIssuedAt(claims Claims, maxAgeIAT, offset time.Duration) error {

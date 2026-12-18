@@ -76,7 +76,7 @@ func VerifyJWTAssertion(ctx context.Context, assertion string, v *JWTProfileVeri
 		return nil, err
 	}
 
-	if err = oidc.CheckExpirationWithLeeway(request, v.Offset, v.ExpirationLeeway); err != nil {
+	if err = oidc.CheckExpiration(request, expirationOffset(v.Offset, v.ExpirationLeeway)); err != nil {
 		return nil, err
 	}
 
