@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"time"
 
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
@@ -52,9 +53,20 @@ func VerifyAccessToken[C oidc.Claims](ctx context.Context, token string, v *Acce
 		return nilClaims, err
 	}
 
-	if err = oidc.CheckExpiration(claims, v.Offset); err != nil {
+	if err = oidc.CheckExpiration(claims, expirationOffset(v.Offset, v.ExpirationLeeway)); err != nil {
 		return nilClaims, err
 	}
 
 	return claims, nil
+}
+
+// expirationOffset returns the offset to pass to oidc.CheckExpiration. A
+// positive leeway accepts a token until leeway after its exp, in place of
+// offset, which is added to the current time and so shortens the token's
+// lifetime instead.
+func expirationOffset(offset, leeway time.Duration) time.Duration {
+	if leeway > 0 {
+		return -leeway
+	}
+	return offset
 }
