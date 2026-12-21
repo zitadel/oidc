@@ -275,6 +275,15 @@ unknown client and a wrong secret tells a caller whether a client exists.
 
 `WWW-Authenticate` is now in the exposed headers of the default CORS options.
 
+### Authorization response `iss` check
+
+`rp.CodeExchangeHandler` now checks the `iss` parameter of authorization responses (RFC 9207).
+The unauthorized handler is called when `iss` differs from the issuer of the `rp.RelyingParty`, or
+when it is missing and the OP advertises `authorization_response_iss_parameter_supported`.
+
+`rp.RelyingParty` has a new method, `AuthorizationResponseIssRequired() bool`. An implementation
+that does not embed another `rp.RelyingParty` must add it.
+
 ## Global `slog` logger migration
 
 OIDC now logs through the global `log/slog` functions. Configure the process-wide default before constructing an OP or RP:
