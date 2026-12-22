@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -97,11 +98,17 @@ func WithEncoder(encoder httphelper.Encoder) ServerOption {
 }
 
 // WithPKCERequiredForPublicClients makes the authorization endpoint refuse a
-// response_type=code request without a code_challenge from a public client,
-// one whose token endpoint auth method is "none". The request is answered with
-// invalid_request at its validated redirect_uri, as RFC 7636 section 4.4.1
-// describes and RFC 9700 section 2.1.1 requires for public clients.
-// Implicit response types issue no code and are not affected.
+// response_type=code request without a code_challenge from a public client:
+// one whose token endpoint auth method is "none", or a native or user agent
+// application, which cannot keep a secret (RFC 8252 section 8.5). The request
+// is answered with invalid_request at its validated redirect_uri, as RFC 7636
+// section 4.4.1 describes and RFC 9700 section 2.1.1 requires for public
+// clients. Implicit response types issue no code and are not affected.
+//
+// Discovery then lists S256 in code_challenge_methods_supported even when
+// the Configuration does not enable it, so that relying parties which turn
+// PKCE on from discovery send a challenge the endpoint verifies.
+//
 // Without this option such requests are accepted, as before.
 func WithPKCERequiredForPublicClients() ServerOption {
 	return func(s *webServer) {
@@ -335,6 +342,25 @@ type webServer struct {
 	pkceRequiredForPublicClients bool
 }
 
+// discoveryWithS256 serves the Server's discovery document with S256 in
+// code_challenge_methods_supported. A public client must send a challenge
+// under WithPKCERequiredForPublicClients, and a relying party that only uses
+// PKCE when discovery lists a method would otherwise be refused on every login.
+// A document of another type is served as it is.
+func (s *webServer) discoveryWithS256(ctx context.Context, r *Request[struct{}]) (*Response, error) {
+	resp, err := s.server.Discovery(ctx, r)
+	if err != nil || resp == nil {
+		return resp, err
+	}
+	config, ok := resp.Data.(*oidc.DiscoveryConfiguration)
+	if !ok || config == nil || slices.Contains(config.CodeChallengeMethodsSupported, oidc.CodeChallengeMethodS256) {
+		return resp, nil
+	}
+	withS256 := *config
+	withS256.CodeChallengeMethodsSupported = append(slices.Clone(config.CodeChallengeMethodsSupported), oidc.CodeChallengeMethodS256)
+	return &Response{Header: resp.Header, Data: &withS256}, nil
+}
+
 func (s *webServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)
 }
@@ -342,7 +368,11 @@ func (s *webServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *webServer) createRouter() {
 	s.router.HandleFunc(healthEndpoint, simpleHandler(s, s.server.Health))
 	s.router.HandleFunc(readinessEndpoint, simpleHandler(s, s.server.Ready))
-	s.router.HandleFunc(oidc.DiscoveryEndpoint, simpleHandler(s, s.server.Discovery))
+	discovery := s.server.Discovery
+	if s.pkceRequiredForPublicClients {
+		discovery = s.discoveryWithS256
+	}
+	s.router.HandleFunc(oidc.DiscoveryEndpoint, simpleHandler(s, discovery))
 
 	s.endpointRoute(s.endpoints.Authorization, s.authorizeHandler)
 	s.endpointRoute(s.endpoints.DeviceAuthorization, s.withClient(s.deviceAuthorizationHandler))
@@ -505,6 +535,14 @@ func (s *webServer) authorizationResponseIss(ctx context.Context) string {
 
 // authorizeWithValidRedirectURI validates the rest of the request and
 // authorizes it, split out so its failures share one error path.
+// isPublicClient reports whether WithPKCERequiredForPublicClients applies to
+// the client: one without client authentication, or one that is not a web
+// application, since a native or user agent app cannot keep a secret even when
+// it holds one (RFC 8252 section 8.5). IsConfidentialType makes the same split.
+func isPublicClient(c Client) bool {
+	return c.AuthMethod() == oidc.AuthMethodNone || !IsConfidentialType(c)
+}
+
 func (s *webServer) authorizeWithValidRedirectURI(ctx context.Context, cr *ClientRequest[oidc.AuthRequest]) (_ *Redirect, err error) {
 	authReq := cr.Data
 	authReq.MaxAge, err = ValidateAuthReqPrompt(authReq.Prompt, authReq.MaxAge)
@@ -521,8 +559,11 @@ func (s *webServer) authorizeWithValidRedirectURI(ctx context.Context, cr *Clien
 	if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
 		return nil, err
 	}
+	// A request object still on the request was not applied, and Authorize
+	// refuses it with request_not_supported (OIDC Core 6.1); its code_challenge
+	// is not looked at here.
 	if s.pkceRequiredForPublicClients && authReq.ResponseType == oidc.ResponseTypeCode &&
-		authReq.CodeChallenge == "" && cr.Client.AuthMethod() == oidc.AuthMethodNone {
+		authReq.CodeChallenge == "" && authReq.RequestParam == "" && isPublicClient(cr.Client) {
 		return nil, oidc.ErrInvalidRequest().WithDescription("code_challenge required")
 	}
 	return s.server.Authorize(ctx, cr)
