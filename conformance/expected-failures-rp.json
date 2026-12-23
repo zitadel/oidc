@@ -1,0 +1,11 @@
+[
+  {
+    "test-name": "oidcc-client-test-refresh-token-invalid-sub",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "",
+    "condition": "oidcc-client-test-refresh-token-invalid-sub",
+    "expected-result": "failure",
+    "comment": "library shortcoming: rp.RefreshTokens accepts an ID token whose sub differs from the one of the original ID token (OIDC Core 12.2), so the relying party goes on to the userinfo endpoint"
+  }
+]

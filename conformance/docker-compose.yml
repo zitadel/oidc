@@ -43,8 +43,34 @@ services:
     environment:
       ISSUER: https://op:9998/
       REDIRECT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc/callback
+      POST_LOGOUT_REDIRECT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc/post_logout_redirect
+      BACKCHANNEL_LOGOUT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc/backchannel_logout
     ports:
       - "${CONFORMANCE_OP_PORT:-9998}:9998"
+
+  # The same OP, served through the op.Server interface instead of the
+  # op.Provider handlers. run.sh derives its test configuration from the one of
+  # the op service, by replacing the hostname and the alias.
+  op-server:
+    extends:
+      service: op
+    environment:
+      ISSUER: https://op-server:9998/
+      REDIRECT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc-server/callback
+      POST_LOGOUT_REDIRECT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc-server/post_logout_redirect
+      BACKCHANNEL_LOGOUT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc-server/backchannel_logout
+      WRAP_SERVER: "true"
+    # Only the suite needs to reach this OP.
+    ports: !reset []
+
+  rp:
+    build:
+      context: ..
+      dockerfile: conformance/rp/Dockerfile
+    environment:
+      CONFORMANCE_SERVER: https://localhost.emobix.co.uk:8443
+    depends_on:
+      - nginx
 
   runner:
     image: python:3.13-slim
@@ -54,6 +80,10 @@ services:
       CONFORMANCE_SERVER: https://localhost.emobix.co.uk:8443/
       CONFORMANCE_SERVER_MTLS: https://localhost.emobix.co.uk:8444/
       CONFORMANCE_DEV_MODE: "1"
+      # By default the runner takes 3 interrupted modules in a row for a dead
+      # server and aborts. The expected failures of the private_key_jwt plan
+      # interrupt more modules than that.
+      CONFORMANCE_MAX_CONSECUTIVE_FAILURES: "50"
       PYTHONUNBUFFERED: "1"
       HOME: /tmp
     volumes:
@@ -61,3 +91,4 @@ services:
     depends_on:
       - nginx
       - op
+      - op-server

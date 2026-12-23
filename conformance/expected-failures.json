@@ -58,5 +58,166 @@
     "condition": "EnsureIdTokenContainsName",
     "expected-result": "warning",
     "comment": "the library does not support the claims request parameter (OIDC Core 5.5), which this test uses to request name as an essential claim"
+  },
+  {
+    "test-name": "oidcc-ensure-request-without-nonce-fails",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "EnsureErrorFromAuthorizationEndpointResponse",
+    "expected-result": "failure",
+    "comment": "the library accepts an implicit flow request without a nonce, which OIDC Core 3.2.2.1 requires"
+  },
+  {
+    "test-name": "oidcc-ensure-request-without-nonce-fails",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckErrorFromAuthorizationEndpointErrorInvalidRequest",
+    "expected-result": "failure",
+    "comment": "the library accepts an implicit flow request without a nonce, which OIDC Core 3.2.2.1 requires"
+  },
+  {
+    "test-name": "oidcc-ensure-request-without-nonce-fails",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckForUnexpectedParametersInErrorResponseFromAuthorizationEndpoint",
+    "expected-result": "warning",
+    "comment": "the library accepts an implicit flow request without a nonce, which OIDC Core 3.2.2.1 requires"
+  },
+  {
+    "test-name": "oidcc-refresh-token",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckTokenEndpointCacheHeaders",
+    "expected-result": "failure",
+    "comment": "the library sends token responses without Cache-Control: no-store (RFC 6749 5.1); the suite checks it on the refresh request"
+  },
+  {
+    "test-name": "oidcc-response-type-missing",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckCallbackHttpMethodIsPost",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-response-type-missing",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckCallbackContentTypeIsFormUrlEncoded",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-response-type-missing",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckStateInAuthorizationResponse",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-prompt-none-not-logged-in",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckCallbackHttpMethodIsPost",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-prompt-none-not-logged-in",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckCallbackContentTypeIsFormUrlEncoded",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-prompt-none-not-logged-in",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "CheckStateInAuthorizationResponse",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-response-type-missing",
+    "variant": {
+      "response_mode": "form_post"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "RejectErrorInUrlQuery",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-prompt-none-not-logged-in",
+    "variant": {
+      "response_mode": "form_post",
+      "response_type": "code"
+    },
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "RejectErrorInUrlQuery",
+    "expected-result": "failure",
+    "comment": "the library redirects an authorization error instead of posting it when response_mode=form_post"
+  },
+  {
+    "test-name": "oidcc-server-rotate-keys",
+    "variant": "*",
+    "configuration-filename": "*",
+    "current-block": "*",
+    "condition": "VerifyNewJwksHasNewSigningKey",
+    "expected-result": "failure",
+    "comment": "the example OP creates its signing key at startup and cannot rotate it; the test expects an operator to rotate the key before it starts"
+  },
+  {
+    "test-name": "oidcc-[!d]*",
+    "variant": "*",
+    "configuration-filename": "config/oidcc-private-key-jwt*.json",
+    "current-block": "*",
+    "condition": "CheckTokenEndpointHttpStatus200",
+    "expected-result": "failure",
+    "comment": "the library only accepts the issuer as audience of a client assertion and rejects the token endpoint URL, which the suite uses and OIDC Core 9 recommends; [!d] leaves out oidcc-discovery-endpoint-verification, which does not call the token endpoint"
+  },
+  {
+    "test-name": "oidcc-display-*",
+    "variant": "*",
+    "configuration-filename": "config/oidcc-private-key-jwt*.json",
+    "current-block": "*",
+    "condition": "CheckTokenEndpointHttpStatus200",
+    "expected-result": "failure",
+    "comment": "the library only accepts the issuer as audience of a client assertion and rejects the token endpoint URL, which the suite uses and OIDC Core 9 recommends"
+  },
+  {
+    "test-name": "oidcc-server",
+    "variant": "*",
+    "configuration-filename": "config/oidcc-public-client.json",
+    "current-block": "*",
+    "condition": "CheckTokenEndpointHttpStatus200",
+    "expected-result": "failure",
+    "comment": "op.Provider requires PKCE from public clients, as RFC 9700 2.1.1 does, and this test does not send it; op.Server does not require it, so the test passes on the op-server configuration"
   }
 ]

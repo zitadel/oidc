@@ -1,0 +1,8 @@
+{
+  "description": "zitadel/oidc relying party",
+  "client": {
+    "client_id": "zitadel-oidc-rp",
+    "client_secret": "conformance-suite-rp-client-secret",
+    "redirect_uri": "http://127.0.0.1:9997/callback"
+  }
+}

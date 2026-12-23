@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/zitadel/oidc/v3/example/server/storage"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -28,6 +30,14 @@ const (
 type session struct {
 	userID   string
 	authTime time.Time
+
+	// sid identifies the session in id_tokens and logout tokens. It is not the
+	// cookie value, which must stay secret.
+	sid string
+	// clientIDs are the clients the user logged in to during the session.
+	clientIDs []string
+	// logoutRedirectURI is where to go after the user confirmed the logout.
+	logoutRedirectURI string
 }
 
 type sessionKey struct{}
@@ -40,6 +50,8 @@ func sessionFromContext(ctx context.Context) *session {
 type sessions struct {
 	mu   sync.Mutex
 	byID map[string]*session
+
+	byAuthRequestID map[string]*session
 }
 
 func (s *sessions) get(id string) *session {
@@ -58,9 +70,24 @@ func (s *sessions) create(sess *session) string {
 	return id
 }
 
-// sessionStorage resumes the login session for prompt=none requests.
+// addAuthRequest records that the auth request was completed with the login
+// session, so the session is known when the id_token is created.
+func (s *sessions) addAuthRequest(sess *session, req op.AuthRequest) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byAuthRequestID[req.GetID()] = sess
+	if !slices.Contains(sess.clientIDs, req.GetClientID()) {
+		sess.clientIDs = append(sess.clientIDs, req.GetClientID())
+	}
+}
+
+// sessionStorage resumes the login session for prompt=none requests, asserts
+// its sid into id_tokens and ends it on logout (see logout.go).
 type sessionStorage struct {
 	*storage.Storage
+	sessions *sessions
+
+	backChannelLogoutURIs map[string]string // by client_id
 }
 
 func (s sessionStorage) CreateAuthRequest(ctx context.Context, authReq *oidc.AuthRequest, userID string) (op.AuthRequest, error) {
@@ -81,6 +108,7 @@ func (s sessionStorage) CreateAuthRequest(ctx context.Context, authReq *oidc.Aut
 	if err := s.CompleteAuthRequest(req.GetID(), sess.userID, sess.authTime); err != nil {
 		return nil, err
 	}
+	s.sessions.addAuthRequest(sess, req)
 	return req, nil
 }
 
@@ -105,7 +133,7 @@ func sessionMiddleware(stor *storage.Storage, sessions *sessions) func(http.Hand
 			}
 			switch r.Method {
 			case http.MethodGet:
-				if resumeSession(w, r, stor) {
+				if resumeSession(w, r, stor, sessions) {
 					return
 				}
 			case http.MethodPost:
@@ -122,7 +150,7 @@ func sessionMiddleware(stor *storage.Storage, sessions *sessions) func(http.Hand
 	}
 }
 
-func resumeSession(w http.ResponseWriter, r *http.Request, stor *storage.Storage) bool {
+func resumeSession(w http.ResponseWriter, r *http.Request, stor *storage.Storage, sessions *sessions) bool {
 	sess := sessionFromContext(r.Context())
 	if sess == nil {
 		return false
@@ -145,6 +173,7 @@ func resumeSession(w http.ResponseWriter, r *http.Request, stor *storage.Storage
 	if err := stor.CompleteAuthRequest(id, sess.userID, sess.authTime); err != nil {
 		return false
 	}
+	sessions.addAuthRequest(sess, req)
 	http.Redirect(w, r, callbackPath+"?id="+id, http.StatusFound)
 	return true
 }
@@ -161,7 +190,9 @@ type loginResponseWriter struct {
 func (w *loginResponseWriter) WriteHeader(status int) {
 	if status == http.StatusFound {
 		if req, err := w.stor.AuthRequestByID(w.r.Context(), w.r.FormValue("id")); err == nil && req.Done() {
-			id := w.sessions.create(&session{userID: req.GetSubject(), authTime: req.GetAuthTime()})
+			sess := &session{userID: req.GetSubject(), authTime: req.GetAuthTime(), sid: uuid.NewString()}
+			id := w.sessions.create(sess)
+			w.sessions.addAuthRequest(sess, req)
 			http.SetCookie(w.ResponseWriter, &http.Cookie{
 				Name:     sessionCookie,
 				Value:    id,

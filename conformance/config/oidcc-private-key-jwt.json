@@ -1,0 +1,250 @@
+{
+  "alias": "zitadel-oidc",
+  "description": "zitadel/oidc example OP, private_key_jwt",
+  "server": {
+    "discoveryUrl": "https://op:9998/.well-known/openid-configuration"
+  },
+  "client": {
+    "client_id": "client-jwt",
+    "jwks": {
+      "keys": [
+        {
+          "use": "sig",
+          "kty": "RSA",
+          "kid": "client-jwt-key",
+          "alg": "RS256",
+          "n": "zvB5gGa1ayEMVBjkQZTmDpPciJS8Dib6qO4zBIatI63kut_-wtJqB0vzGVjdVvkmSW72gJzCN8OObBofXm2tXKk63krIVeAShsyJ2LpVG3tmtMDv27sDHNpGLJTSZenzQ1AaOOEdPQ53nYg1XItWqLaqUV9zUNGfy_TFVRfgR8qJ-Vq_AkCCdE2K2RibS_p9qrn9Y008QvuDzzm1CW3otakSGu8QS_ADMurtWVrXlj_BJL49bz98IOQhJb6J_IhaJ38TzpDS1PGkc6eMuqo39KzkTngbk2Yb8iH8lXSTSMfxbAZ2rTIfHfrYdcDDNGZzWxgM_EiTwO-SM_irrwP9eQ",
+          "e": "AQAB",
+          "d": "CPLPxjok9Bd65GhB36kIcNHA2FrxbfH3GshXkfnaLo0cVjA2d-PIPeBxTgOzUdVCMf25EKMlP2riXz_gqGFEwurIHiA7RcgbDEIx6z1sk4s-kcVl4pfhKBQcEEXpkZYtUdJvJmT3d-9Mia1oqyDa0oSWKDgD1vRV-jnj1D4ekaZFyW9cTTG_YcwEPiIuA9LH7KTY_5TAMOhwqjNhZyR8IHp_Z9iF6V_CLsh9-peuGxuHLY96fXzISpCKI0wB27FkyeZXZwfOWrjNu8VvTkwE4157nBUy5EYRSDE4kksdhQcpXtQH_1BDAoVSbjHJmfaDI506agNgXA9CZ1thECxe-w",
+          "p": "_5ljDXow_-TcLulI6vzTQKBXid8JBTwuDSXxUXoe8g6dh2WHKaQT8NqE8gFo-I9h8MKrO0aZBD3u24QhCoK9Fs3J5XNbBfaiXvqxNgyLIOQyjfxwBjNIKdbQEIuy0Cdbf5YzftOH-6YprFWl_UZHfD3AUT5KG3wbrcZt23BwJyc",
+          "q": "z0ONfEqkVczi_6045JMo4yEBP4YpV0T14YqYGkbqpQ1aP7ahvX9qhZo-Xyds-BjWwBxs83ZTD8El0OP33ck3Er_TaDwEpywc_y61q2ZhQTTn9mSdzxHszbdItGqOfYx9LHbkkfTIPl_FU6LutHX_EYedfhz4MNmRH3yvN3poml8",
+          "dp": "ghZEJpjZFXQaaDnNJeQVdJ_mzcHZKnPtkD2Oa4R2-YVcwYt31kau63ecEDuNfGwlUc8SLTIKMPGAfvLpihruOAv2xLQIUKmtDCAVT0flC5F49XDUZyN0h-7PqIwhLvXJCM-eV987J2XzccWJnLVHLsGS_wZv2zs4LyJ9ySCZxCM",
+          "dq": "ZIphZMyUgSZ9awdtVLvqFpuZDmaXQUUrfTgM5ppGEsCyabu_I7xeQOb8oI3wdz0dV12yoDtiuX65SGZ9g3GrLIYvGB4dJ7bnbgYLjFSCku4GI-jVAHCyjWv-cb5K1q5CvkICSKcUR-WPRC4CWznt_GPryxRkdNXlZv_Fw0S230M",
+          "qi": "Vn7YXSSIm5mnhMPjaFb6HU_26xvrQWKgjEFW5UcXIfczU3d5iXXmm85_czEdmZ994oZOYeaEOuMl62ixPgZklfAQm0Q0ZqOvtEfElKchRoKXq7rxZObaq5gtAFQrWpKo6-_vh8EIiS5nNdgRVMhYfSBKS3nwnjQZ2mOJVcx-MU4"
+        }
+      ]
+    }
+  },
+  "client2": {
+    "client_id": "client2-jwt",
+    "jwks": {
+      "keys": [
+        {
+          "use": "sig",
+          "kty": "RSA",
+          "kid": "client2-jwt-key",
+          "alg": "RS256",
+          "n": "qqPQeMCMC2ZNwUHSNeAWorgvJiPb3D7I7bY9QoEHk9qE7qhJOEoHSHByF9gpgV9vqDddyVJLIHo6QEZkS6Vr7UMR5Ei3kLZxXrzgo1NFFvl1yQB_y6CwSMcxGFBT5TdBrRXxtNykQiGgymoNpfj7jCEq9x2YDq7J8oekfxS0oc_WydrF9jj2DZc3kWvjuJ27-MVjnmCgFHHPXa7--gQzQHSKp1deM4gS3TD4gKFDSbdcyfCIq-rQ8a-m8_JqKqkUtF7_bUBduRe8XqGNOKiSteeenDrjTAUnyyIYdNOalyhg5Ph9F3jfHxxb6vs5oyVQju-E3yZZNeDzG91sQkuNaQ",
+          "e": "AQAB",
+          "d": "GK-UNDPezrNhIkksaQDfJXEx2PmtD-LBXKpVmG5kMz6UppYP6aXEAfXKe6qY7o9o7tP7rGlMVwl3rd7BGbR3tZ5TU0w1yiiqpAL9GIOuZhF2ubppwoKfnhe7AYJ1cJ6a0Lhw_DJDTRHiWgYXrWAku_P8bD2Kxu0AaCa5ZG0RaKsVNL9KrE7OGUoIW10bMoTbfoEL8thp9EESKnor-mjAwsWzAM1EdO775uEKveqHu2jLsHvNQ-xQqwk3-H8ri579c62ohkQRJmuV0BVAc3_FyTsbdvSMUP0v64oghOvA344RAtVfQYYMOJsfpq-zfWP0qLZntff_zFpa1b8Gvmv2dQ",
+          "p": "0wF4QVec2JbTRPu2P4w4PR5SQg9pUpnXXelebFugwqcU5aXOMLP8kTEInY7Ja2XMVZrgs-0139bgD1CCbVM5A3E_EdVP_CS2JWLL50yLmXCJHuS_nXC3G1VeKXmUHS010Cc_hPE9Z1iGH-8-JVaWDxUyMuGT0gIFBWBpdSd8NR8",
+          "q": "zwbTWG3cBDAnPb70gykujCDT5EuWeyyYfNxzLRrYUv3OaQW9omiiyUG_KwufQgjJptXc8LLkO3T_oKohRwwFoEU6VHiFOn7XXQw4_659cSFFbD8-fEbkSWjUl37mOpqo3QXOTEnWwniLKCR5YdFJSztkQiFwInpbBN6jt6qZpHc",
+          "dp": "w6D0NlidUW2cmLNqh8ZgCcJH73lMY8nAFBCee4YEKRQxWqz72sm0m4RDgZh1g_4QkTmTpR2DOnGEsI4rLmLfVCK1n7oOey4qNcVAWMTuFKdyadMZGEX9bfka4QcYXGijIMaSrJXhISTAzXDJRGLfo0I6lVPw8d7vesmlXHnsPW8",
+          "dq": "GUcaExgG3zQJ9o4USNeEaXOwq5VXIF8Hl2dLYNyAQVHgHA6pYuUnyy8N6nGW1ndAN_Cw82rEV0Yn2DQtsAEVxsXtI1c73TKTlTbi1sU1Z9TKJzdpp774LMZx_rVt4wXzTFljIQl7AW-6fgJGF91394me6jwu9ua9qlCM6OYZsG0",
+          "qi": "nwik3XSgMKsAP_j94bvkZvq1peqrizUWe6wmmJG6ZmTgk-EmcWH31xolxteDwhkGGUdzMjonLfKOHtQ1iRnmbDxrlDmSoGUVtl-XLeDXqeqUrKiM2xEY2r-6d49UtLz-UUSvv68VmRPbu9UdFRbHNNHmdE0Y2wRncuRfYi6gDvc"
+        }
+      ]
+    }
+  },
+  "browser": [
+    {
+      "match": "https://op:9998/auth*",
+      "tasks": [
+        {
+          "task": "Login",
+          "optional": true,
+          "match": "https://op:9998/login/username*",
+          "commands": [
+            [
+              "text",
+              "id",
+              "username",
+              "test-user2"
+            ],
+            [
+              "text",
+              "id",
+              "password",
+              "verysecure"
+            ],
+            [
+              "click",
+              "css",
+              "button[type=submit]"
+            ]
+          ]
+        },
+        {
+          "task": "Verify Complete",
+          "match": "*/test/*/callback*",
+          "commands": [
+            [
+              "wait",
+              "id",
+              "submission_complete",
+              10
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "override": {
+    "oidcc-prompt-login": {
+      "browser": [
+        {
+          "match": "https://op:9998/auth*",
+          "tasks": [
+            {
+              "task": "Login",
+              "optional": true,
+              "match": "https://op:9998/login/username*",
+              "commands": [
+                [
+                  "wait",
+                  "xpath",
+                  "//*",
+                  10,
+                  "Username",
+                  "update-image-placeholder-optional"
+                ],
+                [
+                  "text",
+                  "id",
+                  "username",
+                  "test-user2"
+                ],
+                [
+                  "text",
+                  "id",
+                  "password",
+                  "verysecure"
+                ],
+                [
+                  "click",
+                  "css",
+                  "button[type=submit]"
+                ]
+              ]
+            },
+            {
+              "task": "Verify Complete",
+              "match": "*/test/*/callback*",
+              "commands": [
+                [
+                  "wait",
+                  "id",
+                  "submission_complete",
+                  10
+                ]
+              ]
+            }
+          ],
+          "comment": "updates the placeholder with the login page shown during the second authorization"
+        }
+      ]
+    },
+    "oidcc-max-age-1": {
+      "browser": [
+        {
+          "match": "https://op:9998/auth*",
+          "tasks": [
+            {
+              "task": "Login",
+              "optional": true,
+              "match": "https://op:9998/login/username*",
+              "commands": [
+                [
+                  "wait",
+                  "xpath",
+                  "//*",
+                  10,
+                  "Username",
+                  "update-image-placeholder-optional"
+                ],
+                [
+                  "text",
+                  "id",
+                  "username",
+                  "test-user2"
+                ],
+                [
+                  "text",
+                  "id",
+                  "password",
+                  "verysecure"
+                ],
+                [
+                  "click",
+                  "css",
+                  "button[type=submit]"
+                ]
+              ]
+            },
+            {
+              "task": "Verify Complete",
+              "match": "*/test/*/callback*",
+              "commands": [
+                [
+                  "wait",
+                  "id",
+                  "submission_complete",
+                  10
+                ]
+              ]
+            }
+          ],
+          "comment": "updates the placeholder with the login page shown during the second authorization"
+        }
+      ]
+    },
+    "oidcc-ensure-registered-redirect-uri": {
+      "browser": [
+        {
+          "comment": "expect an immediate error page",
+          "match": "https://op:9998/auth*",
+          "tasks": [
+            {
+              "task": "Expect redirect uri mismatch error page",
+              "match": "https://op:9998/auth*",
+              "commands": [
+                [
+                  "wait",
+                  "xpath",
+                  "//*",
+                  10,
+                  "redirect_uri",
+                  "update-image-placeholder"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "oidcc-redirect-uri-query-added": {
+      "browser": [
+        {
+          "comment": "expect an immediate error page",
+          "match": "https://op:9998/auth*",
+          "tasks": [
+            {
+              "task": "Expect redirect uri mismatch error page",
+              "match": "https://op:9998/auth*",
+              "commands": [
+                [
+                  "wait",
+                  "xpath",
+                  "//*",
+                  10,
+                  "redirect_uri",
+                  "update-image-placeholder"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

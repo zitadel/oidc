@@ -172,7 +172,7 @@ The fields from `MiddleName` onwards are optional.
 | Back-Channel Logout  | not yet       | yes             | OpenID Connect [Back-Channel Logout][12] 1.0 |
 | Issuer Identification | not yet      | yes             | [RFC 9207][14]                               |
 
-The OpenID Provider is tested against the [OpenID Foundation conformance suite](https://gitlab.com/openid/conformance-suite)
+The OpenID Provider and the Relying Party are tested against the [OpenID Foundation conformance suite](https://gitlab.com/openid/conformance-suite)
 in CI, see [conformance](conformance/README.md).
 
 [1]: https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth "3.1. Authentication using the Authorization Code Flow"

@@ -151,6 +151,15 @@ func newOP(
 			UserCode:     op.UserCodeBase20,
 		},
 	}
+
+	// The library only announces back-channel logout, sending the logout tokens is up to you.
+	// The example storage has no login sessions and doesn't send any, so the support is only
+	// announced for a storage that adds it (including the sid claim in id_tokens and logout tokens).
+	if s, ok := storage.(interface{ SupportsBackChannelLogout() bool }); ok {
+		config.BackChannelLogoutSupported = s.SupportsBackChannelLogout()
+		config.BackChannelLogoutSessionSupported = s.SupportsBackChannelLogout()
+	}
+
 	handler, err := op.NewProvider(config, storage, op.StaticIssuer(issuer),
 		append([]op.Option{
 			//we must explicitly allow the use of the http issuer

@@ -1,0 +1,8 @@
+[
+  {
+    "test-name": "oidcc-client-test-idtoken-sig-none",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "the library rejects unsigned ID tokens (alg none), which a relying party is allowed to do; the suite then skips the test"
+  }
+]

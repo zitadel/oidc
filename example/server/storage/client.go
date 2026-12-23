@@ -34,6 +34,7 @@ type Client struct {
 	clockSkew                      time.Duration
 	postLogoutRedirectURIGlobs     []string
 	redirectURIGlobs               []string
+	postLogoutRedirectURIs         []string
 }
 
 // GetID must return the client_id
@@ -48,7 +49,7 @@ func (c *Client) RedirectURIs() []string {
 
 // PostLogoutRedirectURIs must return the registered post_logout_redirect_uris for sign-outs
 func (c *Client) PostLogoutRedirectURIs() []string {
-	return []string{}
+	return c.postLogoutRedirectURIs
 }
 
 // ApplicationType must return the type of the client (app, native, user agent)
@@ -238,5 +239,12 @@ func RedirectGlobsClient(client *Client) op.Client {
 // token endpoint and returns the client, so it can be chained on a constructor.
 func (c *Client) WithAuthMethod(method oidc.AuthMethod) *Client {
 	c.authMethod = method
+	return c
+}
+
+// WithPostLogoutRedirectURIs registers the URIs the user may be redirected to
+// after a sign-out and returns the client, so it can be chained on a constructor.
+func (c *Client) WithPostLogoutRedirectURIs(uris ...string) *Client {
+	c.postLogoutRedirectURIs = uris
 	return c
 }
