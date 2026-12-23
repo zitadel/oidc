@@ -124,3 +124,20 @@ func TestVerifyAccessToken(t *testing.T) {
 		})
 	}
 }
+
+func TestExpirationOffset(t *testing.T) {
+	tests := []struct {
+		name           string
+		offset, leeway time.Duration
+		want           time.Duration
+	}{
+		{name: "no leeway", offset: time.Second, want: time.Second},
+		{name: "leeway replaces offset", offset: 2 * time.Minute, leeway: time.Minute, want: -time.Minute},
+		{name: "negative leeway keeps offset", offset: time.Second, leeway: -time.Minute, want: time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, expirationOffset(tt.offset, tt.leeway))
+		})
+	}
+}

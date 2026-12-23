@@ -15,6 +15,10 @@ CONFORMANCE_SUITE_VERSION="${CONFORMANCE_SUITE_VERSION:-release-v5.3.1}"
 export CONFORMANCE_SUITE_VERSION
 SUITE_DIR=.suite/${CONFORMANCE_SUITE_VERSION}
 CONFIG=config/oidcc.json
+# Host ports are only used to wait for the suite and to browse the results.
+# COMPOSE_PROJECT_NAME, CONFORMANCE_SUITE_PORT and CONFORMANCE_OP_PORT can be
+# set to run several instances side by side.
+AVAILABLE_URL="https://localhost:${CONFORMANCE_SUITE_PORT:-8443}/api/runner/available"
 STATIC="[server_metadata=discovery][client_registration=static_client]"
 
 PLANS=(
@@ -54,12 +58,12 @@ compose up --detach --build mongodb server nginx op
 
 echo "Waiting for the conformance suite to become available"
 for _ in $(seq 1 120); do
-	if curl --silent --insecure --fail --output /dev/null https://localhost:8443/api/runner/available; then
+	if curl --silent --insecure --fail --output /dev/null "${AVAILABLE_URL}"; then
 		break
 	fi
 	sleep 2
 done
-curl --silent --insecure --fail --output /dev/null https://localhost:8443/api/runner/available
+curl --silent --insecure --fail --output /dev/null "${AVAILABLE_URL}"
 
 args=()
 for plan in "${PLANS[@]}"; do

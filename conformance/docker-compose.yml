@@ -26,7 +26,7 @@ services:
   nginx:
     image: registry.gitlab.com/openid/conformance-suite/nginx:${CONFORMANCE_SUITE_VERSION:-release-v5.3.1}
     ports:
-      - "8443:8443"
+      - "${CONFORMANCE_SUITE_PORT:-8443}:8443"
     networks:
       default:
         aliases:
@@ -44,7 +44,7 @@ services:
       ISSUER: https://op:9998/
       REDIRECT_URI: https://localhost.emobix.co.uk:8443/test/a/zitadel-oidc/callback
     ports:
-      - "9998:9998"
+      - "${CONFORMANCE_OP_PORT:-9998}:9998"
 
   runner:
     image: python:3.13-slim

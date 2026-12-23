@@ -159,6 +159,22 @@ func (s *Storage) CheckUsernamePassword(username, password, id string) error {
 	return fmt.Errorf("username or password wrong")
 }
 
+// CompleteAuthRequest marks the auth request as done for a user who
+// authenticated at authTime, without checking credentials. A login UI that
+// keeps its own session uses it to answer a request without a new login.
+func (s *Storage) CompleteAuthRequest(id, userID string, authTime time.Time) error {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	request, ok := s.authRequests[id]
+	if !ok {
+		return fmt.Errorf("request not found")
+	}
+	request.UserID = userID
+	request.done = true
+	request.authTime = authTime
+	return nil
+}
+
 func (s *Storage) CheckUsernamePasswordSimple(username, password string) error {
 	s.lock.Lock()
 	defer s.lock.Unlock()

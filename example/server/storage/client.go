@@ -169,12 +169,12 @@ func NativeClient(id string, redirectURIs ...string) *Client {
 
 // WebClient will create a client of type web, which will always use Basic Auth and allow the use of refresh tokens
 // user-defined redirectURIs may include:
-// - http://localhost with port specification (e.g. http://localhost:9999/auth/callback)
+// - http://127.0.0.1 with port specification (e.g. http://127.0.0.1:9999/auth/callback)
 // (the example will be used as default, if none is provided)
 func WebClient(id, secret string, redirectURIs ...string) *Client {
 	if len(redirectURIs) == 0 {
 		redirectURIs = []string{
-			"http://localhost:9999/auth/callback",
+			"http://127.0.0.1:9999/auth/callback",
 		}
 	}
 	return &Client{
@@ -232,4 +232,11 @@ func RedirectGlobsClient(client *Client) op.Client {
 		return hasRedirectGlobs{client}
 	}
 	return client
+}
+
+// WithAuthMethod sets the method the client must use to authenticate at the
+// token endpoint and returns the client, so it can be chained on a constructor.
+func (c *Client) WithAuthMethod(method oidc.AuthMethod) *Client {
+	c.authMethod = method
+	return c
 }

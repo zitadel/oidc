@@ -321,6 +321,9 @@ func ValidateAuthRequestClient(ctx context.Context, authReq *oidc.AuthRequest, c
 	if err := ValidateAuthReqResponseType(client, authReq.ResponseType); err != nil {
 		return "", err
 	}
+	if err := ValidateAuthReqNonce(authReq.ResponseType, authReq.Nonce); err != nil {
+		return "", err
+	}
 	if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
 		return "", err
 	}
@@ -513,6 +516,17 @@ func ValidateAuthReqCodeChallengeMethod(codeChallenge string, method oidc.CodeCh
 		return nil
 	}
 	return oidc.ErrInvalidRequest().WithDescription(codeChallengeMethodNotSupported)
+}
+
+func ValidateAuthReqNonce(responseType oidc.ResponseType, nonce string) error {
+	if nonce != "" {
+		return nil
+	}
+	if responseType == oidc.ResponseTypeIDToken || responseType == oidc.ResponseTypeIDTokenOnly {
+		return oidc.ErrInvalidRequest().WithDescription("The nonce parameter is required for the implicit flow. " +
+			"If you have any questions, you may contact the administrator of the application.")
+	}
+	return nil
 }
 
 // ValidateAuthReqIDTokenHint validates the id_token_hint (if passed as parameter in the request)
