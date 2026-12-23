@@ -2,7 +2,6 @@ package rp
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 
@@ -286,10 +284,7 @@ func NewRelyingPartyOIDC(ctx context.Context, issuer, clientID, clientSecret, re
 	if rp.pkce == pkceFromDiscovery {
 		if slices.ContainsFunc(
 			discoveryConfiguration.CodeChallengeMethodsSupported,
-			func(method oidc.CodeChallengeMethod) bool {
-				return method == oidc.CodeChallengeMethodPlain ||
-					method == oidc.CodeChallengeMethodS256
-			},
+			oidc.CodeChallengeMethod.IsSupported,
 		) {
 			rp.pkce = pkceEnabled
 		} else {
@@ -504,7 +499,8 @@ func AuthURLHandler(stateFn func() string, rp RelyingParty, urlParam ...URLParam
 
 // GenerateAndStoreCodeChallenge generates a PKCE code challenge and stores its verifier into a secure cookie
 func GenerateAndStoreCodeChallenge(w http.ResponseWriter, rp RelyingParty) (string, error) {
-	codeVerifier := base64.RawURLEncoding.EncodeToString([]byte(uuid.New().String()))
+	// 32 random octets, base64url-encoded, as recommended by RFC 7636, section 4.1.
+	codeVerifier := oauth2.GenerateVerifier()
 	if err := rp.CookieHandler().SetCookie(w, pkceCode, codeVerifier); err != nil {
 		return "", err
 	}
@@ -513,7 +509,8 @@ func GenerateAndStoreCodeChallenge(w http.ResponseWriter, rp RelyingParty) (stri
 
 // GenerateAndStoreCodeChallenge generates a PKCE code challenge and stores its verifier into a secure cookie
 func GenerateAndStoreCodeChallengeWithRequest(r *http.Request, w http.ResponseWriter, rp RelyingParty) (string, error) {
-	codeVerifier := base64.RawURLEncoding.EncodeToString([]byte(uuid.New().String()))
+	// 32 random octets, base64url-encoded, as recommended by RFC 7636, section 4.1.
+	codeVerifier := oauth2.GenerateVerifier()
 	if err := rp.CookieHandler().SetRequestAwareCookie(r, w, pkceCode, codeVerifier); err != nil {
 		return "", err
 	}
@@ -524,7 +521,9 @@ func GenerateAndStoreCodeChallengeWithRequest(r *http.Request, w http.ResponseWr
 // but not received in the token response.
 var ErrMissingIDToken = errors.New("id_token missing")
 
-func verifyTokenResponse[C oidc.IDClaims](ctx context.Context, token *oauth2.Token, rp RelyingParty) (*oidc.Tokens[C], error) {
+// verifyTokenResponse verifies the ID token in a token response. Set refreshed for
+// the response to a refresh token request; see verifyIDToken for what changes.
+func verifyTokenResponse[C oidc.IDClaims](ctx context.Context, token *oauth2.Token, rp RelyingParty, refreshed bool) (*oidc.Tokens[C], error) {
 	ctx, span := client.Tracer.Start(ctx, "verifyTokenResponse")
 	defer span.End()
 
@@ -540,7 +539,7 @@ func verifyTokenResponse[C oidc.IDClaims](ctx context.Context, token *oauth2.Tok
 	if !ok || idTokenString == "" {
 		return &oidc.Tokens[C]{Token: token}, ErrMissingIDToken
 	}
-	idToken, err := VerifyTokens[C](ctx, token.AccessToken, idTokenString, rp.IDTokenVerifier())
+	idToken, err := verifyTokens[C](ctx, token.AccessToken, idTokenString, rp.IDTokenVerifier(), refreshed)
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +576,7 @@ func CodeExchange[C oidc.IDClaims](ctx context.Context, code string, rp RelyingP
 		return nil, err
 	}
 	oauthExchangeSpan.End()
-	return verifyTokenResponse[C](ctx, token, rp)
+	return verifyTokenResponse[C](ctx, token, rp, false)
 }
 
 // ClientCredentials requests an access token using the `client_credentials` grant,
@@ -926,7 +925,7 @@ func RefreshTokens[C oidc.IDClaims](ctx context.Context, rp RelyingParty, refres
 	if err != nil {
 		return nil, err
 	}
-	tokens, err := verifyTokenResponse[C](ctx, newToken, rp)
+	tokens, err := verifyTokenResponse[C](ctx, newToken, rp, true)
 	if err == nil || errors.Is(err, ErrMissingIDToken) {
 		// https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse
 		// ...except that it might not contain an id_token.

@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -317,4 +319,125 @@ func TestSignedJWTProfileAssertion_JWTID(t *testing.T) {
 	first, second := jti(), jti()
 	assert.NotEmpty(t, first)
 	assert.NotEqual(t, first, second)
+}
+
+func pollDeviceAccessToken(ctx context.Context, interval time.Duration, srv *httptest.Server) (*oidc.AccessTokenResponse, error) {
+	return PollDeviceAccessTokenEndpointWithAuthFn(ctx, interval,
+		&DeviceAccessTokenRequest{DeviceAccessTokenRequest: oidc.DeviceAccessTokenRequest{
+			GrantType:  oidc.GrantTypeDeviceCode,
+			DeviceCode: "device-code",
+		}},
+		&mockTokenCaller{endpoint: srv.URL, httpClient: srv.Client()}, nil)
+}
+
+// awaitClientGiveUp blocks a test server's handler until the client gives up
+// on the request, or until stop is closed. The handler reads the request body
+// first: net/http notices a closed connection only once the body is read.
+func awaitClientGiveUp(r *http.Request, stop <-chan struct{}) {
+	_ = r.ParseForm()
+	select {
+	case <-r.Context().Done():
+	case <-stop:
+	}
+}
+
+// TestPollDeviceAccessTokenEndpointRetriesAfterTimeout checks that a token
+// request that times out is retried at a lower polling frequency, as
+// RFC 8628, section 3.5, requires, instead of ending the poll.
+func TestPollDeviceAccessTokenEndpointRetriesAfterTimeout(t *testing.T) {
+	t.Parallel()
+	stop := make(chan struct{})
+	const interval = 100 * time.Millisecond
+	var (
+		mu       sync.Mutex
+		arrivals []time.Time
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		arrivals = append(arrivals, time.Now())
+		first := len(arrivals) == 1
+		mu.Unlock()
+		if first {
+			// Answer only after the client gave up on the request.
+			awaitClientGiveUp(r, stop)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"token","token_type":"Bearer"}`))
+	}))
+	defer srv.Close()
+	defer close(stop)
+
+	resp, err := pollDeviceAccessToken(context.Background(), interval, srv)
+	require.NoError(t, err)
+	assert.Equal(t, "token", resp.AccessToken)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, arrivals, 2)
+	// The first request times out after one interval, and the retry waits
+	// for the doubled interval, so it comes about three intervals later.
+	// Without the backoff it would come after two.
+	assert.GreaterOrEqual(t, arrivals[1].Sub(arrivals[0]), 5*interval/2)
+}
+
+// TestPollDeviceAccessTokenEndpointGivesUpAfterTimeouts checks that the poll
+// ends with the request's error once several requests in a row time out,
+// even when the caller's context has no deadline.
+func TestPollDeviceAccessTokenEndpointGivesUpAfterTimeouts(t *testing.T) {
+	t.Parallel()
+	stop := make(chan struct{})
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		awaitClientGiveUp(r, stop)
+	}))
+	defer srv.Close()
+	defer close(stop)
+
+	_, err := pollDeviceAccessToken(context.Background(), 20*time.Millisecond, srv)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, int32(maxDeviceTokenTimeouts), calls.Load())
+}
+
+// TestPollDeviceAccessTokenEndpointContextDeadline checks that the poll
+// still ends when the caller's own context expires.
+func TestPollDeviceAccessTokenEndpointContextDeadline(t *testing.T) {
+	t.Parallel()
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		awaitClientGiveUp(r, stop)
+	}))
+	defer srv.Close()
+	defer close(stop)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Millisecond)
+	defer cancel()
+	_, err := pollDeviceAccessToken(ctx, 50*time.Millisecond, srv)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// TestPollDeviceAccessTokenEndpointNonPositiveInterval checks that an
+// interval the server left out or sent as zero falls back to the default
+// of 5 seconds instead of making the poll spin.
+func TestPollDeviceAccessTokenEndpointNonPositiveInterval(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+	}))
+	defer srv.Close()
+
+	for _, interval := range []time.Duration{0, -time.Minute} {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		start := time.Now()
+		_, err := pollDeviceAccessToken(ctx, interval, srv)
+		cancel()
+		// The poll waits out the default interval, so it is the caller's
+		// deadline that ends it. With the interval as given, every request
+		// would fail at once and the poll would return right away.
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.GreaterOrEqual(t, time.Since(start), 150*time.Millisecond, "interval %v", interval)
+	}
+	assert.Zero(t, calls.Load(), "token requests before the default interval elapsed")
 }

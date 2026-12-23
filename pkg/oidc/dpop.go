@@ -117,9 +117,9 @@ func JWKThumbprint(jwk *jose.JSONWebKey) (string, error) {
 
 // ValidateDPoPKeyStrength enforces minimum key strength for a DPoP
 // proof-of-possession key: RSA 2048-8192 bits, EC curve P-256, P-384 or P-521,
-// and Ed25519 (fixed strength). Other key types pass; callers are expected to
-// have already restricted the key to a public asymmetric type. Shared by the OP
-// and RP so the two cannot drift apart.
+// and Ed25519 and ML-DSA (fixed strength). Other key types pass; callers are
+// expected to have already restricted the key to a public asymmetric type.
+// Shared by the OP and RP so the two cannot drift apart.
 //
 // Experimental: OpenID Connect Key Binding 1.0 is a draft standard.
 // This API may change or be removed without a major version bump.
@@ -135,6 +135,11 @@ func ValidateDPoPKeyStrength(key any) error {
 		case elliptic.P256(), elliptic.P384(), elliptic.P521():
 		default:
 			return fmt.Errorf("EC curve %s is not allowed", k.Curve.Params().Name)
+		}
+	default:
+		if isMLDSAPublicKey(key) {
+			// Every ML-DSA parameter set (44, 65, 87) is allowed.
+			return nil
 		}
 	}
 	return nil

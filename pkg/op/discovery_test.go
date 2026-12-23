@@ -45,6 +45,17 @@ func TestDiscover(t *testing.T) {
 			},
 			`{"issuer":"https://issuer.com","client_id_metadata_document_supported":true,"request_uri_parameter_supported":false}`,
 		},
+		{
+			"authorization_response_iss_parameter_supported",
+			args{
+				httptest.NewRecorder(),
+				&oidc.DiscoveryConfiguration{
+					Issuer: "https://issuer.com",
+					AuthorizationResponseIssParameterSupported: true,
+				},
+			},
+			`{"issuer":"https://issuer.com","authorization_response_iss_parameter_supported":true,"request_uri_parameter_supported":false}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -76,6 +76,11 @@ func (s *LegacyServer) Endpoints() Endpoints {
 	return s.endpoints
 }
 
+// AuthorizationResponseIssParameterSupported implements [AuthorizationResponseIssConfiguration] for the wrapped provider.
+func (s *LegacyServer) AuthorizationResponseIssParameterSupported() bool {
+	return authorizationResponseIssParameterSupported(s.provider)
+}
+
 // AuthCallbackURL builds the url for the redirect (with the requestID) after a successful login
 func (s *LegacyServer) AuthCallbackURL() func(context.Context, string) string {
 	return func(ctx context.Context, requestID string) string {
@@ -178,7 +183,7 @@ func (s *LegacyServer) Authorize(ctx context.Context, r *ClientRequest[oidc.Auth
 	}
 	req, err := s.provider.Storage().CreateAuthRequest(ctx, r.Data, userID)
 	if err != nil {
-		return TryErrorRedirect(ctx, r.Data, oidc.DefaultToServerError(err, "unable to save auth request"), s.provider.Encoder(), nil)
+		return TryErrorRedirectWithIssuer(ctx, r.Data, oidc.DefaultToServerError(err, "unable to save auth request"), s.provider.Encoder(), AuthorizationResponseIss(ctx, s.provider))
 	}
 	return NewRedirect(r.Client.LoginURL(req.GetID())), nil
 }
@@ -215,7 +220,7 @@ func (s *LegacyServer) VerifyClient(ctx context.Context, r *Request[ClientCreden
 	}
 	client, err := s.provider.Storage().GetClientByClientID(ctx, r.Data.ClientID)
 	if err != nil {
-		return nil, oidc.ErrInvalidClient().WithParent(err)
+		return nil, clientAuthError(oidc.ErrInvalidClient(), err)
 	}
 
 	switch client.AuthMethod() {
@@ -382,7 +387,7 @@ func (s *LegacyServer) authenticateResourceClient(ctx context.Context, cc *Clien
 		return "", oidc.ErrInvalidClient().WithDescription("client_assertion not supported")
 	}
 	if err := s.provider.Storage().AuthorizeClientIDSecret(ctx, cc.ClientID, cc.ClientSecret); err != nil {
-		return "", oidc.ErrUnauthorizedClient().WithParent(err)
+		return "", clientAuthError(oidc.ErrUnauthorizedClient(), err)
 	}
 	return cc.ClientID, nil
 }

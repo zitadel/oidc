@@ -68,11 +68,18 @@ func parityQuery() url.Values {
 // caller can assert what applies to its own case.
 func assertDelivered(t *testing.T, rec *httptest.ResponseRecorder, wantError string) url.Values {
 	t.Helper()
+	return assertDeliveredTo(t, rec, parityRedirectURI, parityState, wantError)
+}
+
+// assertDeliveredTo asserts that the error was redirected to redirectURI,
+// with state echoed.
+func assertDeliveredTo(t *testing.T, rec *httptest.ResponseRecorder, redirectURI, state, wantError string) url.Values {
+	t.Helper()
 	require.Equal(t, http.StatusFound, rec.Code)
 
 	location, err := url.Parse(rec.Header().Get("Location"))
 	require.NoError(t, err)
-	assert.Equal(t, parityRedirectURI, location.Scheme+"://"+location.Host+location.Path)
+	assert.Equal(t, redirectURI, location.Scheme+"://"+location.Host+location.Path)
 
 	params := location.Query()
 	if fragment := location.EscapedFragment(); fragment != "" {
@@ -82,7 +89,7 @@ func assertDelivered(t *testing.T, rec *httptest.ResponseRecorder, wantError str
 		require.NoError(t, err)
 	}
 	assert.Equal(t, wantError, params.Get("error"))
-	assert.Equal(t, parityState, params.Get("state"),
+	assert.Equal(t, state, params.Get("state"),
 		"state must be echoed, or the client cannot correlate the error")
 	return params
 }
@@ -122,6 +129,16 @@ func TestAuthorizeErrorParity(t *testing.T) {
 			wantError: "invalid_request",
 		},
 		{
+			// RFC 7636, section 4.4.1: an unsupported transformation is an
+			// invalid_request, not a challenge to be compared as plain.
+			name: "unsupported code_challenge_method",
+			break_: func(q url.Values) {
+				q.Set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+				q.Set("code_challenge_method", "S512")
+			},
+			wantError: "invalid_request",
+		},
+		{
 			// Nothing has been validated against the client yet, so there is
 			// no redirect_uri to deliver to.
 			name:   "missing redirect_uri",
@@ -149,6 +166,36 @@ func TestAuthorizeErrorParity(t *testing.T) {
 					}
 					params := assertDelivered(t, rec, tt.wantError)
 					assert.NotEmpty(t, params.Get("error_description"))
+				})
+			}
+		})
+	}
+}
+
+// TestAuthorizeImplicitFlowNonceParity holds the two dispatch paths to the
+// nonce that OpenID Connect Core 1.0, section 3.2.2.1, requires in the
+// implicit flow. It needs a client of its own, because the parity client has
+// only registered the `code` response type.
+func TestAuthorizeImplicitFlowNonceParity(t *testing.T) {
+	const clientID = "parity-implicit"
+	storage.RegisterClients(storage.WebClient(clientID, "secret", parityRedirectURI))
+
+	for _, responseType := range []oidc.ResponseType{oidc.ResponseTypeIDTokenOnly, oidc.ResponseTypeIDToken} {
+		t.Run(string(responseType), func(t *testing.T) {
+			for _, path := range authorizePaths(testProvider) {
+				t.Run(path.name, func(t *testing.T) {
+					query := parityQuery()
+					query.Set("client_id", clientID)
+					query.Set("response_type", string(responseType))
+
+					params := assertDelivered(t, getAuthorize(t, testProvider, path.handler, query), "invalid_request")
+					assert.Contains(t, params.Get("error_description"), "nonce")
+
+					query.Set("nonce", "parity-nonce")
+					rec := getAuthorize(t, testProvider, path.handler, query)
+					require.Equal(t, http.StatusFound, rec.Code)
+					assert.Contains(t, rec.Header().Get("Location"), "/login/username?authRequestID=",
+						"a request with a nonce must reach the login")
 				})
 			}
 		})

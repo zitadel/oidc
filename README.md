@@ -52,15 +52,15 @@ Check the `/example` folder where example code for different scenarios is locate
 
 ```bash
 # start oidc op server
-# oidc discovery http://localhost:9998/.well-known/openid-configuration
+# oidc discovery http://127.0.0.1:9998/.well-known/openid-configuration
 go run github.com/zitadel/oidc/v3/example/server
 # start oidc web client (in a new terminal)
-CLIENT_ID=web CLIENT_SECRET=secret ISSUER=http://localhost:9998/ SCOPES="openid profile" PORT=9999 go run github.com/zitadel/oidc/v3/example/client/app
+CLIENT_ID=web CLIENT_SECRET=secret ISSUER=http://127.0.0.1:9998/ SCOPES="openid profile" PORT=9999 go run github.com/zitadel/oidc/v3/example/client/app
 ```
 
-- open http://localhost:9999/login in your browser
+- open http://127.0.0.1:9999/login in your browser
 - you will be redirected to op server and the login UI
-- login with user `test-user@localhost` and password `verysecure`
+- login with user `test-user@127.0.0.1` and password `verysecure`
 - the OP will redirect you to the client app, which displays the user info
 
 for the dynamic issuer, just start it with:
@@ -75,7 +75,7 @@ the oidc web client above will still work, but if you add `oidc.local` (pointing
 CLIENT_ID=web CLIENT_SECRET=secret ISSUER=http://oidc.local:9998/ SCOPES="openid profile" PORT=9999 go run github.com/zitadel/oidc/v3/example/client/app
 ```
 
-> Note: Usernames are suffixed with the hostname (`test-user@localhost` or `test-user@oidc.local`)
+> Note: Usernames are suffixed with the hostname (`test-user@127.0.0.1` or `test-user@oidc.local`)
 
 
 ### Build Tags
@@ -144,12 +144,14 @@ Here is json equivalent for one of the default users
 | Client Credentials   | yes           | yes             | OpenID Connect Core 1.0, [Section 9][4]      |
 | Refresh Token        | yes           | yes             | OpenID Connect Core 1.0, [Section 12][5]     |
 | Discovery            | yes           | yes             | OpenID Connect [Discovery][6] 1.0            |
+| OAuth Metadata       | not yet       | yes             | [RFC 8414][13]                               |
 | JWT Profile          | yes           | yes             | [RFC 7523][7]                                |
 | PKCE                 | yes           | yes             | [RFC 7636][8]                                |
 | Token Exchange       | yes           | yes             | [RFC 8693][9]                                |
 | Device Authorization | yes           | yes             | [RFC 8628][10]                               |
 | mTLS                 | not yet       | not yet         | [RFC 8705][11]                               |
 | Back-Channel Logout  | not yet       | yes             | OpenID Connect [Back-Channel Logout][12] 1.0 |
+| Issuer Identification | not yet      | yes             | [RFC 9207][14]                               |
 
 [1]: https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth "3.1. Authentication using the Authorization Code Flow"
 [2]: https://openid.net/specs/openid-connect-core-1_0.html#ImplicitFlowAuth "3.2. Authentication using the Implicit Flow"
@@ -163,6 +165,8 @@ Here is json equivalent for one of the default users
 [10]: https://www.rfc-editor.org/rfc/rfc8628.html "OAuth 2.0 Device Authorization Grant"
 [11]: https://www.rfc-editor.org/rfc/rfc8705.html "OAuth 2.0 Mutual-TLS Client Authentication and Certificate-Bound Access Tokens"
 [12]: https://openid.net/specs/openid-connect-backchannel-1_0.html "OpenID Connect Back-Channel Logout 1.0 incorporating errata set 1"
+[13]: https://www.rfc-editor.org/rfc/rfc8414.html "OAuth 2.0 Authorization Server Metadata"
+[14]: https://www.rfc-editor.org/rfc/rfc9207.html "OAuth 2.0 Authorization Server Issuer Identification"
 
 ## Contributors
 

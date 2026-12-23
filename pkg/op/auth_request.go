@@ -45,6 +45,40 @@ type AuthRequestSessionState interface {
 	GetSessionState() string
 }
 
+// AuthorizationResponseIssConfiguration is an optional interface for an [Authorizer], [Configuration] or [Server].
+// When AuthorizationResponseIssParameterSupported returns true, the issuer is returned as the iss parameter
+// in every authorization response and discovery advertises it, as defined in RFC 9207.
+//
+// [Provider] and [LegacyServer] implement it. It is not part of [OpenIDProvider], [Configuration] or [Authorizer],
+// so a type that embeds one of those interfaces, instead of the concrete type, hides the method and turns the
+// setting off. Such a type must implement it itself, and the same object must be used for discovery and for
+// the authorize callback, or discovery and the responses can disagree.
+type AuthorizationResponseIssConfiguration interface {
+	AuthorizationResponseIssParameterSupported() bool
+}
+
+// authorizationResponseIssParameterSupported reports whether v implements [AuthorizationResponseIssConfiguration] and has it enabled.
+func authorizationResponseIssParameterSupported(v any) bool {
+	config, ok := v.(AuthorizationResponseIssConfiguration)
+	return ok && config.AuthorizationResponseIssParameterSupported()
+}
+
+// AuthorizationResponseIss returns the issuer from the context when v has the RFC 9207 iss parameter enabled,
+// and an empty string otherwise. Pass the result to [AuthResponseURLWithIssuer], [AuthResponseFormPostWithIssuer]
+// or [TryErrorRedirectWithIssuer].
+// When the setting is enabled but the context carries no issuer, an error is logged, because the response then
+// goes out without iss while discovery advertises it.
+func AuthorizationResponseIss(ctx context.Context, v any) string {
+	if !authorizationResponseIssParameterSupported(v) {
+		return ""
+	}
+	issuer := IssuerFromContext(ctx)
+	if issuer == "" {
+		slog.ErrorContext(ctx, "RFC 9207 iss parameter is enabled, but the context carries no issuer; the authorization response is sent without iss")
+	}
+	return issuer
+}
+
 type Authorizer interface {
 	Storage() Storage
 	Decoder() httphelper.Decoder
@@ -139,6 +173,26 @@ func Authorize(w http.ResponseWriter, r *http.Request, authorizer Authorizer) {
 			// The library cannot assume the custom validator verified the redirect_uri
 			// against the client, so disable the error redirect to avoid an open redirect.
 			AuthRequestError(w, r, authReq, oidc.ErrInvalidRequestRedirectURI().WithDescription("unable to retrieve client by id").WithParent(err), authorizer)
+			return
+		}
+		// The custom validator replaced ValidateAuthRequestClient, so check the
+		// code_challenge_method here, where it cannot be overridden, and refuse
+		// an unsupported method before the auth request is stored.
+		if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
+			// The custom validator may not have verified the redirect_uri, so
+			// only redirect the error to one registered for the client.
+			if !redirectURIRegistered(client, authReq.RedirectURI) {
+				err = oidc.ErrInvalidRequestRedirectURI().WithDescription(codeChallengeMethodNotSupported)
+			}
+			AuthRequestError(w, r, authReq, err, authorizer)
+			return
+		}
+		// The same goes for the nonce of an implicit flow request.
+		if err := ValidateAuthReqNonce(authReq.ResponseType, authReq.Nonce); err != nil {
+			if !redirectURIRegistered(client, authReq.RedirectURI) {
+				err = oidc.ErrInvalidRequestRedirectURI().WithDescription(nonceRequiredForImplicitFlow)
+			}
+			AuthRequestError(w, r, authReq, err, authorizer)
 			return
 		}
 	}
@@ -278,6 +332,9 @@ func ValidateAuthRequestClient(ctx context.Context, authReq *oidc.AuthRequest, c
 	if err := ValidateAuthReqNonce(authReq.ResponseType, authReq.Nonce); err != nil {
 		return "", err
 	}
+	if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
+		return "", err
+	}
 	return ValidateAuthReqIDTokenHint(ctx, authReq.IDTokenHint, verifier)
 }
 
@@ -387,14 +444,39 @@ func validateAuthReqRedirectURINative(client Client, uri string) error {
 		return oidc.ErrInvalidRequestRedirectURI().WithDescription("The requested redirect_uri is missing in the client configuration. " +
 			"If you have any questions, you may contact the administrator of the application.")
 	}
-	for _, uri := range client.RedirectURIs() {
-		redirectURI, ok := HTTPLoopbackOrLocalhost(uri)
-		if ok && equalURI(parsedURL, redirectURI) {
-			return nil
-		}
+	if matchesLoopbackRedirect(client, parsedURL) {
+		return nil
 	}
 	return oidc.ErrInvalidRequestRedirectURI().WithDescription("The requested redirect_uri is missing in the client configuration." +
 		" If you have any questions, you may contact the administrator of the application.")
+}
+
+// matchesLoopbackRedirect reports whether the loopback uri matches a loopback
+// redirect_uri registered for the client, ignoring the port: a native app
+// picks a free port at runtime (RFC 8252, section 7.3).
+func matchesLoopbackRedirect(client Client, uri *url.URL) bool {
+	for _, registered := range client.RedirectURIs() {
+		redirectURI, ok := HTTPLoopbackOrLocalhost(registered)
+		if ok && equalURI(uri, redirectURI) {
+			return true
+		}
+	}
+	return false
+}
+
+// redirectURIRegistered reports whether uri is registered for the client:
+// an exact match, a matching glob, or, for a native client, a loopback
+// redirect that differs only in its port. Unlike ValidateAuthReqRedirectURI
+// it does not apply the scheme and application type policy.
+func redirectURIRegistered(client Client, uri string) bool {
+	if checkURIAgainstRedirects(client, uri) == nil {
+		return true
+	}
+	if client.ApplicationType() != ApplicationTypeNative {
+		return false
+	}
+	parsedURL, isLoopback := HTTPLoopbackOrLocalhost(uri)
+	return isLoopback && matchesLoopbackRedirect(client, parsedURL)
 }
 
 func equalURI(url1, url2 *url.URL) bool {
@@ -426,15 +508,38 @@ func ValidateAuthReqResponseType(client Client, responseType oidc.ResponseType) 
 	return nil
 }
 
+const nonceRequiredForImplicitFlow = "The nonce parameter is required for the implicit flow. " +
+	"If you have any questions, you may contact the administrator of the application."
+
+// ValidateAuthReqNonce validates that a nonce is passed with a response_type
+// of the implicit flow, as required by OpenID Connect Core 1.0, section 3.2.2.1.
+// The nonce is optional in the code flow.
 func ValidateAuthReqNonce(responseType oidc.ResponseType, nonce string) error {
 	if nonce != "" {
 		return nil
 	}
 	if responseType == oidc.ResponseTypeIDToken || responseType == oidc.ResponseTypeIDTokenOnly {
-		return oidc.ErrInvalidRequest().WithDescription("The nonce parameter is required for the implicit flow. " +
-			"If you have any questions, you may contact the administrator of the application.")
+		return oidc.ErrInvalidRequest().WithDescription(nonceRequiredForImplicitFlow)
 	}
 	return nil
+}
+
+// The method is not echoed into the description: RFC 6749, section 4.1.2.1,
+// restricts the characters of error_description, and the value is caller input.
+const codeChallengeMethodNotSupported = "The code_challenge_method is not supported. " +
+	"If you have any questions, you may contact the administrator of the application."
+
+// ValidateAuthReqCodeChallengeMethod validates the passed code_challenge_method (PKCE).
+// An empty method is allowed, as it defaults to plain (RFC 7636, section 4.3).
+// When a code_challenge is sent, any method other than the supported ones is
+// rejected, as required by RFC 7636, section 4.4.1, before the auth request
+// is stored. Without a code_challenge there is nothing to verify, so the
+// method is not checked.
+func ValidateAuthReqCodeChallengeMethod(codeChallenge string, method oidc.CodeChallengeMethod) error {
+	if codeChallenge == "" || method == "" || method.IsSupported() {
+		return nil
+	}
+	return oidc.ErrInvalidRequest().WithDescription(codeChallengeMethodNotSupported)
 }
 
 // ValidateAuthReqIDTokenHint validates the id_token_hint (if passed as parameter in the request)
@@ -535,7 +640,7 @@ func handleFormPostResponse(w http.ResponseWriter, r *http.Request, authReq Auth
 	if err != nil {
 		return err
 	}
-	return AuthResponseFormPost(w, authReq.GetRedirectURI(), codeResponse, authorizer.Encoder())
+	return AuthResponseFormPostWithIssuer(w, authReq.GetRedirectURI(), codeResponse, authorizer.Encoder(), AuthorizationResponseIss(r.Context(), authorizer))
 }
 
 // handleRedirectResponse processes the authentication response using the redirect method
@@ -574,7 +679,7 @@ func BuildAuthResponseCallbackURL(ctx context.Context, authReq AuthRequest, auth
 		return "", err
 	}
 
-	return AuthResponseURL(authReq.GetRedirectURI(), authReq.GetResponseType(), authReq.GetResponseMode(), codeResponse, authorizer.Encoder())
+	return AuthResponseURLWithIssuer(authReq.GetRedirectURI(), authReq.GetResponseType(), authReq.GetResponseMode(), codeResponse, authorizer.Encoder(), AuthorizationResponseIss(ctx, authorizer))
 }
 
 // AuthResponseToken creates the successful token(s) authentication response
@@ -591,7 +696,7 @@ func AuthResponseToken(w http.ResponseWriter, r *http.Request, authReq AuthReque
 	}
 
 	if authReq.GetResponseMode() == oidc.ResponseModeFormPost {
-		err := AuthResponseFormPost(w, authReq.GetRedirectURI(), resp, authorizer.Encoder())
+		err := AuthResponseFormPostWithIssuer(w, authReq.GetRedirectURI(), resp, authorizer.Encoder(), AuthorizationResponseIss(r.Context(), authorizer))
 		if err != nil {
 			AuthRequestError(w, r, authReq, err, authorizer)
 			return
@@ -600,7 +705,7 @@ func AuthResponseToken(w http.ResponseWriter, r *http.Request, authReq AuthReque
 		return
 	}
 
-	callback, err := AuthResponseURL(authReq.GetRedirectURI(), authReq.GetResponseType(), authReq.GetResponseMode(), resp, authorizer.Encoder())
+	callback, err := AuthResponseURLWithIssuer(authReq.GetRedirectURI(), authReq.GetResponseType(), authReq.GetResponseMode(), resp, authorizer.Encoder(), AuthorizationResponseIss(r.Context(), authorizer))
 	if err != nil {
 		AuthRequestError(w, r, authReq, err, authorizer)
 		return
@@ -629,8 +734,19 @@ func BuildAuthRequestCode(authReq AuthRequest, encrypter Encrypter) (string, err
 }
 
 // AuthResponseURL encodes the authorization response (successful and error) and sets it as query or fragment values
-// depending on the response_mode and response_type
+// depending on the response_mode and response_type.
+// It never sets the RFC 9207 iss parameter.
+//
+// Deprecated: use [AuthResponseURLWithIssuer] with [AuthorizationResponseIss], which sets iss when it is enabled.
 func AuthResponseURL(redirectURI string, responseType oidc.ResponseType, responseMode oidc.ResponseMode, response any, encoder httphelper.Encoder) (string, error) {
+	return AuthResponseURLWithIssuer(redirectURI, responseType, responseMode, response, encoder, "")
+}
+
+// AuthResponseURLWithIssuer is [AuthResponseURL] that also sets issuer as the iss parameter (RFC 9207)
+// when it is not empty. See [AuthorizationResponseIss].
+// In query mode an iss already in the query of the redirect URI is removed, so that the response carries
+// exactly one issuer. In fragment mode the query of the redirect URI is kept as registered.
+func AuthResponseURLWithIssuer(redirectURI string, responseType oidc.ResponseType, responseMode oidc.ResponseMode, response any, encoder httphelper.Encoder, issuer string) (string, error) {
 	uri, err := url.Parse(redirectURI)
 	if err != nil {
 		return "", oidc.ErrServerError().WithParent(err)
@@ -639,19 +755,33 @@ func AuthResponseURL(redirectURI string, responseType oidc.ResponseType, respons
 	if err != nil {
 		return "", oidc.ErrServerError().WithParent(err)
 	}
+	if issuer != "" {
+		params.Set("iss", issuer)
+	}
+	if !isQueryResponseMode(responseType, responseMode) {
+		return setFragment(uri, params), nil
+	}
+	if issuer != "" {
+		uri.RawQuery = removeQueryParam(uri.RawQuery, "iss")
+	}
+	return mergeQueryParams(uri, params), nil
+}
+
+// isQueryResponseMode reports whether the response goes in the query, rather than the fragment, of the redirect URI.
+func isQueryResponseMode(responseType oidc.ResponseType, responseMode oidc.ResponseMode) bool {
 	// return explicitly requested mode
 	if responseMode == oidc.ResponseModeQuery {
-		return mergeQueryParams(uri, params), nil
+		return true
 	}
 	if responseMode == oidc.ResponseModeFragment {
-		return setFragment(uri, params), nil
+		return false
 	}
 	// implicit must use fragment mode is not specified by client
 	if responseType == oidc.ResponseTypeIDToken || responseType == oidc.ResponseTypeIDTokenOnly {
-		return setFragment(uri, params), nil
+		return false
 	}
 	// if we get here it's code flow: defaults to query
-	return mergeQueryParams(uri, params), nil
+	return true
 }
 
 //go:embed form_post.html.tmpl
@@ -659,12 +789,25 @@ var formPostHtmlTemplate string
 
 var formPostTmpl = template.Must(template.New("form_post").Parse(formPostHtmlTemplate))
 
-// AuthResponseFormPost responds a html page that automatically submits the form which contains the auth response parameters
+// AuthResponseFormPost responds a html page that automatically submits the form which contains the auth response parameters.
+// It never sets the RFC 9207 iss parameter.
+//
+// Deprecated: use [AuthResponseFormPostWithIssuer] with [AuthorizationResponseIss], which sets iss when it is enabled.
 func AuthResponseFormPost(res http.ResponseWriter, redirectURI string, response any, encoder httphelper.Encoder) error {
+	return AuthResponseFormPostWithIssuer(res, redirectURI, response, encoder, "")
+}
+
+// AuthResponseFormPostWithIssuer is [AuthResponseFormPost] that also sets issuer as the iss parameter (RFC 9207)
+// when it is not empty. See [AuthorizationResponseIss].
+// The form is posted to the redirect URI as registered, query included.
+func AuthResponseFormPostWithIssuer(res http.ResponseWriter, redirectURI string, response any, encoder httphelper.Encoder, issuer string) error {
 	values := make(map[string][]string)
 	err := encoder.Encode(response, values)
 	if err != nil {
 		return oidc.ErrServerError().WithParent(err)
+	}
+	if issuer != "" {
+		values["iss"] = []string{issuer}
 	}
 
 	params := &struct {
@@ -697,6 +840,24 @@ func setFragment(uri *url.URL, params url.Values) string {
 	uri.RawFragment = params.Encode()
 	uri.Fragment, _ = url.PathUnescape(uri.RawFragment)
 	return uri.String()
+}
+
+// removeQueryParam removes every name parameter from rawQuery and keeps all other
+// components exactly as they were, in their original order and encoding.
+func removeQueryParam(rawQuery, name string) string {
+	if rawQuery == "" {
+		return rawQuery
+	}
+	components := strings.Split(rawQuery, "&")
+	kept := components[:0]
+	for _, component := range components {
+		key, _, _ := strings.Cut(component, "=")
+		if decoded, err := url.QueryUnescape(key); err == nil && decoded == name {
+			continue
+		}
+		kept = append(kept, component)
+	}
+	return strings.Join(kept, "&")
 }
 
 func mergeQueryParams(uri *url.URL, params url.Values) string {

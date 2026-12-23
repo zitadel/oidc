@@ -2,6 +2,7 @@ package rp
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -89,6 +90,41 @@ func TestVerifyTokens(t *testing.T) {
 			assert.Equal(t, got, want)
 		})
 	}
+}
+
+// An IDTokenVerifier built as a struct literal without AZP, as was common before
+// the field existed, must not panic and must keep the default azp check.
+func TestVerifyIDTokenWithoutAZPVerifier(t *testing.T) {
+	verifier := &IDTokenVerifier{
+		Issuer:            tu.ValidIssuer,
+		MaxAgeIAT:         2 * time.Minute,
+		Offset:            time.Second,
+		SupportedSignAlgs: []string{string(tu.SignatureAlgorithm)},
+		KeySet:            tu.KeySet{},
+		MaxAge:            2 * time.Minute,
+		ACR:               tu.ACRVerify,
+		Nonce:             func(context.Context) string { return tu.ValidNonce },
+		ClientID:          tu.ValidClientID,
+	}
+
+	t.Run("valid azp", func(t *testing.T) {
+		token, want := tu.ValidIDToken()
+		got, err := VerifyIDToken[*oidc.IDTokenClaims](context.Background(), token, verifier)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("azp of another client", func(t *testing.T) {
+		// The audience still contains our client, so only the azp check can fail.
+		audience := append(slices.Clone(tu.ValidAudience), tu.ValidClientID)
+		token, _ := tu.NewIDToken(
+			tu.ValidIssuer, tu.ValidSubject, audience,
+			tu.ValidExpiration, tu.ValidAuthTime, tu.ValidNonce,
+			tu.ValidACR, tu.ValidAMR, "otherClient", tu.ValidSkew, "",
+		)
+		_, err := VerifyIDToken[*oidc.IDTokenClaims](context.Background(), token, verifier)
+		assert.ErrorIs(t, err, oidc.ErrAzpInvalid)
+	})
 }
 
 func TestVerifyIDToken(t *testing.T) {
@@ -357,6 +393,85 @@ func TestNewIDTokenVerifier(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := NewIDTokenVerifier(tt.args.issuer, tt.args.clientID, tt.args.keySet, tt.args.options...)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestVerifyIDTokenExpirationLeeway checks that WithExpirationLeeway accepts
+// an ID token until the leeway after its exp, independently of the iat
+// offset, and that without it the offset still applies to exp as before.
+func TestVerifyIDTokenExpirationLeeway(t *testing.T) {
+	tests := []struct {
+		name string
+		// iat and exp are relative to the RP's clock.
+		iat, exp time.Duration
+		offset   time.Duration
+		leeway   time.Duration
+		wantErr  error
+	}{
+		{
+			// The RP's clock runs a minute ahead of the OP's, and the OP
+			// issues tokens valid for 30 seconds.
+			name:    "clock ahead, no leeway",
+			iat:     -time.Minute,
+			exp:     -30 * time.Second,
+			offset:  time.Second,
+			wantErr: oidc.ErrExpired,
+		},
+		{
+			name:   "clock ahead, within leeway",
+			iat:    -time.Minute,
+			exp:    -30 * time.Second,
+			offset: time.Second,
+			leeway: time.Minute,
+		},
+		{
+			name:    "clock ahead, beyond leeway",
+			iat:     -3 * time.Minute,
+			exp:     -2 * time.Minute,
+			offset:  time.Second,
+			leeway:  time.Minute,
+			wantErr: oidc.ErrExpired,
+		},
+		{
+			// The RP's clock runs a minute behind: the iat offset accepts
+			// an iat in the future, but also shortens the token's lifetime.
+			name:    "clock behind, offset only",
+			iat:     time.Minute,
+			exp:     90 * time.Second,
+			offset:  2 * time.Minute,
+			wantErr: oidc.ErrExpired,
+		},
+		{
+			name:   "clock behind, offset and leeway",
+			iat:    time.Minute,
+			exp:    90 * time.Second,
+			offset: 2 * time.Minute,
+			leeway: time.Minute,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verifier := NewIDTokenVerifier(tu.ValidIssuer, tu.ValidClientID, tu.KeySet{},
+				WithIssuedAtOffset(tt.offset),
+				WithExpirationLeeway(tt.leeway),
+				WithNonce(func(context.Context) string { return tu.ValidNonce }),
+				WithSupportedSigningAlgorithms(string(tu.SignatureAlgorithm)),
+			)
+			now := time.Now()
+			token, want := tu.NewIDToken(
+				tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience,
+				now.Add(tt.exp), tu.ValidAuthTime, tu.ValidNonce,
+				tu.ValidACR, tu.ValidAMR, tu.ValidClientID, -tt.iat, "",
+			)
+
+			got, err := VerifyIDToken[*oidc.IDTokenClaims](context.Background(), token, verifier)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
 		})
 	}
 }
