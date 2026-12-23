@@ -1037,6 +1037,16 @@ func TestValidateAuthReqNonce(t *testing.T) {
 		{"id_token token without nonce", oidc.ResponseTypeIDToken, "", true},
 		{"id_token with nonce", oidc.ResponseTypeIDTokenOnly, "nonce", false},
 		{"id_token token with nonce", oidc.ResponseTypeIDToken, "nonce", false},
+		// The order of the values has no meaning (RFC 6749, section 3.1.1).
+		{"token id_token without nonce", "token id_token", "", true},
+		// The library has no constants for the hybrid flow, but a client can
+		// register its response types.
+		{"code id_token without nonce", "code id_token", "", true},
+		{"code id_token token without nonce", "code id_token token", "", true},
+		{"code id_token with nonce", "code id_token", "nonce", false},
+		// No ID Token is returned from the authorization endpoint.
+		{"code token without nonce", "code token", "", false},
+		{"token without nonce", "token", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

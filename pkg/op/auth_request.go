@@ -187,10 +187,10 @@ func Authorize(w http.ResponseWriter, r *http.Request, authorizer Authorizer) {
 			AuthRequestError(w, r, authReq, err, authorizer)
 			return
 		}
-		// The same goes for the nonce of an implicit flow request.
+		// The same goes for the nonce of a request for an ID Token.
 		if err := ValidateAuthReqNonce(authReq.ResponseType, authReq.Nonce); err != nil {
 			if !redirectURIRegistered(client, authReq.RedirectURI) {
-				err = oidc.ErrInvalidRequestRedirectURI().WithDescription(nonceRequiredForImplicitFlow)
+				err = oidc.ErrInvalidRequestRedirectURI().WithDescription(nonceRequired)
 			}
 			AuthRequestError(w, r, authReq, err, authorizer)
 			return
@@ -508,18 +508,20 @@ func ValidateAuthReqResponseType(client Client, responseType oidc.ResponseType) 
 	return nil
 }
 
-const nonceRequiredForImplicitFlow = "The nonce parameter is required for the implicit flow. " +
+const nonceRequired = "The nonce parameter is required when an ID Token is requested from the authorization endpoint. " +
 	"If you have any questions, you may contact the administrator of the application."
 
-// ValidateAuthReqNonce validates that a nonce is passed with a response_type
-// of the implicit flow, as required by OpenID Connect Core 1.0, section 3.2.2.1.
-// The nonce is optional in the code flow.
+// ValidateAuthReqNonce validates that a nonce is passed when the response_type
+// asks for an ID Token from the authorization endpoint, as OpenID Connect
+// Core 1.0, section 3.2.2.1, requires. That is every response_type with
+// id_token among its values, in any order. Without it, as in the code flow,
+// the nonce is optional.
 func ValidateAuthReqNonce(responseType oidc.ResponseType, nonce string) error {
 	if nonce != "" {
 		return nil
 	}
-	if responseType == oidc.ResponseTypeIDToken || responseType == oidc.ResponseTypeIDTokenOnly {
-		return oidc.ErrInvalidRequest().WithDescription(nonceRequiredForImplicitFlow)
+	if slices.Contains(strings.Fields(string(responseType)), string(oidc.ResponseTypeIDTokenOnly)) {
+		return oidc.ErrInvalidRequest().WithDescription(nonceRequired)
 	}
 	return nil
 }
