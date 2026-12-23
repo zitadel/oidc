@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/text/language"
+
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
 const (
@@ -28,6 +31,18 @@ type User struct {
 	PhoneVerified     bool
 	PreferredLanguage language.Tag
 	IsAdmin           bool
+
+	// The following fields are optional. Claims without a value are not returned.
+	MiddleName string
+	Nickname   string
+	Profile    string
+	Picture    string
+	Website    string
+	Gender     oidc.Gender
+	Birthdate  string // YYYY-MM-DD
+	Zoneinfo   string
+	UpdatedAt  time.Time
+	Address    *oidc.UserInfoAddress
 }
 
 type Service struct {
@@ -81,10 +96,27 @@ func NewUserStore(issuer string) UserStore {
 				LastName:          "User2",
 				Email:             "test-user2@zitadel.ch",
 				EmailVerified:     true,
-				Phone:             "",
-				PhoneVerified:     false,
+				Phone:             "+12025550102",
+				PhoneVerified:     true,
 				PreferredLanguage: language.German,
 				IsAdmin:           false,
+				MiddleName:        "Example",
+				Nickname:          "tester",
+				Profile:           "https://example.com/test-user2",
+				Picture:           "https://example.com/test-user2.png",
+				Website:           "https://example.com",
+				Gender:            "female",
+				Birthdate:         "1990-01-31",
+				Zoneinfo:          "Europe/Zurich",
+				UpdatedAt:         time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC),
+				Address: &oidc.UserInfoAddress{
+					Formatted:     "Example Street 1\n9000 St. Gallen\nSwitzerland",
+					StreetAddress: "Example Street 1",
+					Locality:      "St. Gallen",
+					Region:        "SG",
+					PostalCode:    "9000",
+					Country:       "Switzerland",
+				},
 			},
 		},
 	}

@@ -126,13 +126,32 @@ Here is json equivalent for one of the default users
     "LastName": "User2",
     "Email": "test-user2@zitadel.ch",
     "EmailVerified": true,
-    "Phone": "",
-    "PhoneVerified": false,
+    "Phone": "+12025550102",
+    "PhoneVerified": true,
     "PreferredLanguage": "DE",
-    "IsAdmin": false
+    "IsAdmin": false,
+    "MiddleName": "Example",
+    "Nickname": "tester",
+    "Profile": "https://example.com/test-user2",
+    "Picture": "https://example.com/test-user2.png",
+    "Website": "https://example.com",
+    "Gender": "female",
+    "Birthdate": "1990-01-31",
+    "Zoneinfo": "Europe/Zurich",
+    "UpdatedAt": "2025-01-01T00:00:00Z",
+    "Address": {
+      "formatted": "Example Street 1\n9000 St. Gallen\nSwitzerland",
+      "street_address": "Example Street 1",
+      "locality": "St. Gallen",
+      "region": "SG",
+      "postal_code": "9000",
+      "country": "Switzerland"
+    }
   }
 }
 ```
+
+The fields from `MiddleName` onwards are optional.
 
 ## Features
 

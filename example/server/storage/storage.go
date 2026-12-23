@@ -13,6 +13,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
+	"golang.org/x/text/language"
 
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -691,10 +692,24 @@ func (s *Storage) setUserinfo(ctx context.Context, userInfo *oidc.UserInfo, user
 			userInfo.EmailVerified = oidc.Bool(user.EmailVerified)
 		case oidc.ScopeProfile:
 			userInfo.PreferredUsername = user.Username
-			userInfo.Name = user.FirstName + " " + user.LastName
+			userInfo.Name = strings.TrimSpace(user.FirstName + " " + user.LastName)
 			userInfo.FamilyName = user.LastName
 			userInfo.GivenName = user.FirstName
-			userInfo.Locale = oidc.NewLocale(user.PreferredLanguage)
+			userInfo.MiddleName = user.MiddleName
+			userInfo.Nickname = user.Nickname
+			userInfo.Profile = user.Profile
+			userInfo.Picture = user.Picture
+			userInfo.Website = user.Website
+			userInfo.Gender = user.Gender
+			userInfo.Birthdate = user.Birthdate
+			userInfo.Zoneinfo = user.Zoneinfo
+			userInfo.UpdatedAt = oidc.FromTime(user.UpdatedAt)
+			// an undetermined locale would be marshaled as null instead of being omitted
+			if user.PreferredLanguage != language.Und {
+				userInfo.Locale = oidc.NewLocale(user.PreferredLanguage)
+			}
+		case oidc.ScopeAddress:
+			userInfo.Address = user.Address
 		case oidc.ScopePhone:
 			userInfo.PhoneNumber = user.Phone
 			userInfo.PhoneNumberVerified = oidc.Bool(user.PhoneVerified)

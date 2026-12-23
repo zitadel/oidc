@@ -35,7 +35,7 @@
     "current-block": "*",
     "condition": "EnsureUserInfoContainsName",
     "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
+    "comment": "the library does not support the claims request parameter (OIDC Core 5.5), which this test uses to request name as an essential claim"
   },
   {
     "test-name": "oidcc-claims-essential",
@@ -46,7 +46,7 @@
     "current-block": "*",
     "condition": "EnsureUserInfoContainsName",
     "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
+    "comment": "the library does not support the claims request parameter (OIDC Core 5.5), which this test uses to request name as an essential claim"
   },
   {
     "test-name": "oidcc-claims-essential",
@@ -57,138 +57,6 @@
     "current-block": "*",
     "condition": "EnsureIdTokenContainsName",
     "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-profile",
-    "variant": {
-      "response_type": "code"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-profile",
-    "variant": {
-      "response_type": "id_token token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-profile",
-    "variant": {
-      "response_type": "id_token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-address",
-    "variant": {
-      "response_type": "code"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-address",
-    "variant": {
-      "response_type": "id_token token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-address",
-    "variant": {
-      "response_type": "id_token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-phone",
-    "variant": {
-      "response_type": "code"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-phone",
-    "variant": {
-      "response_type": "id_token token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-phone",
-    "variant": {
-      "response_type": "id_token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-all",
-    "variant": {
-      "response_type": "code"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-all",
-    "variant": {
-      "response_type": "id_token token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInUserInfoClaims",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
-  },
-  {
-    "test-name": "oidcc-scope-all",
-    "variant": {
-      "response_type": "id_token"
-    },
-    "configuration-filename": "*",
-    "current-block": "*",
-    "condition": "VerifyScopesReturnedInAuthorizationEndpointIdToken",
-    "expected-result": "warning",
-    "comment": "the example user does not have values for all standard claims"
+    "comment": "the library does not support the claims request parameter (OIDC Core 5.5), which this test uses to request name as an essential claim"
   }
 ]
