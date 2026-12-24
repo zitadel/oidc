@@ -225,6 +225,77 @@ func TestAuthorizeCustomValidatorCodeChallengeMethod(t *testing.T) {
 	}
 }
 
+// TestAuthorizeCustomValidatorNonce covers a custom AuthorizeValidator that
+// accepts an implicit flow request without a nonce. Authorize must still
+// reject it before the auth request is stored, and only redirect the error to
+// a redirect_uri registered for the client.
+func TestAuthorizeCustomValidatorNonce(t *testing.T) {
+	const (
+		state      = "custom-state"
+		registered = "https://registered.com/callback"
+	)
+	tests := []struct {
+		name         string
+		responseType oidc.ResponseType
+		redirectURI  string
+		// wantDelivered is false when the error must be rendered at the
+		// endpoint instead of being redirected.
+		wantDelivered bool
+	}{
+		{
+			name:          "id_token to a registered redirect_uri",
+			responseType:  oidc.ResponseTypeIDTokenOnly,
+			redirectURI:   registered,
+			wantDelivered: true,
+		},
+		{
+			name:          "id_token token to a registered redirect_uri",
+			responseType:  oidc.ResponseTypeIDToken,
+			redirectURI:   registered,
+			wantDelivered: true,
+		},
+		{
+			name:         "id_token to an unregistered redirect_uri",
+			responseType: oidc.ResponseTypeIDTokenOnly,
+			redirectURI:  "https://evil.com/callback",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			storage := mock.NewMockStorage(ctrl)
+			client := mock.NewClientWithConfig(t, []string{registered}, op.ApplicationTypeWeb,
+				[]oidc.ResponseType{oidc.ResponseTypeIDTokenOnly, oidc.ResponseTypeIDToken}, false)
+			// accepts the request without checking the nonce
+			authorizer := newAcceptingValidator(ctrl, storage)
+
+			// CreateAuthRequest is not expected: the request must not be stored.
+			storage.EXPECT().GetClientByClientID(gomock.Any(), "client").Return(client, nil)
+
+			req := httptest.NewRequest(http.MethodGet, "/authorize?"+url.Values{
+				"client_id":     {"client"},
+				"redirect_uri":  {tt.redirectURI},
+				"scope":         {"openid"},
+				"response_type": {string(tt.responseType)},
+				"state":         {state},
+			}.Encode(), nil)
+			w := httptest.NewRecorder()
+			op.Authorize(w, req, authorizer)
+
+			if tt.wantDelivered {
+				assertDeliveredTo(t, w, tt.redirectURI, state, "invalid_request")
+				return
+			}
+			resp := w.Result()
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Location"))
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			assert.Contains(t, string(body), "nonce parameter is required")
+		})
+	}
+}
+
 func TestParseAuthorizeRequest(t *testing.T) {
 	type args struct {
 		r       *http.Request
@@ -954,6 +1025,41 @@ func TestValidateAuthReqResponseType(t *testing.T) {
 	}
 }
 
+func TestValidateAuthReqNonce(t *testing.T) {
+	tests := []struct {
+		name         string
+		responseType oidc.ResponseType
+		nonce        string
+		wantErr      bool
+	}{
+		{"code without nonce", oidc.ResponseTypeCode, "", false},
+		{"id_token without nonce", oidc.ResponseTypeIDTokenOnly, "", true},
+		{"id_token token without nonce", oidc.ResponseTypeIDToken, "", true},
+		{"id_token with nonce", oidc.ResponseTypeIDTokenOnly, "nonce", false},
+		{"id_token token with nonce", oidc.ResponseTypeIDToken, "nonce", false},
+		// The order of the values has no meaning (RFC 6749, section 3.1.1).
+		{"token id_token without nonce", "token id_token", "", true},
+		// The library has no constants for the hybrid flow, but a client can
+		// register its response types.
+		{"code id_token without nonce", "code id_token", "", true},
+		{"code id_token token without nonce", "code id_token token", "", true},
+		{"code id_token with nonce", "code id_token", "nonce", false},
+		// No ID Token is returned from the authorization endpoint.
+		{"code token without nonce", "code token", "", false},
+		{"token without nonce", "token", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := op.ValidateAuthReqNonce(tt.responseType, tt.nonce)
+			if tt.wantErr {
+				assert.ErrorIs(t, err, oidc.ErrInvalidRequest())
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
 func TestValidateAuthReqCodeChallengeMethod(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -1009,6 +1115,38 @@ func TestValidateAuthRequestClientCodeChallengeMethod(t *testing.T) {
 				RedirectURI:         "https://registered.com/callback",
 				CodeChallenge:       "challenge",
 				CodeChallengeMethod: tt.method,
+			}
+			_, err := op.ValidateAuthRequestClient(context.Background(), authReq, client, nil)
+			if !tt.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, oidc.ErrInvalidRequest())
+		})
+	}
+}
+
+// TestValidateAuthRequestClientNonce covers the check in
+// ValidateAuthRequestClient itself, without the backstop in Authorize.
+func TestValidateAuthRequestClientNonce(t *testing.T) {
+	tests := []struct {
+		name    string
+		nonce   string
+		wantErr bool
+	}{
+		{name: "with nonce", nonce: "nonce", wantErr: false},
+		{name: "without nonce", nonce: "", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := mock.NewClientWithConfig(t, []string{"https://registered.com/callback"},
+				op.ApplicationTypeWeb, []oidc.ResponseType{oidc.ResponseTypeIDTokenOnly}, false)
+			authReq := &oidc.AuthRequest{
+				Scopes:       oidc.SpaceDelimitedArray{oidc.ScopeOpenID},
+				ResponseType: oidc.ResponseTypeIDTokenOnly,
+				ClientID:     "web",
+				RedirectURI:  "https://registered.com/callback",
+				Nonce:        tt.nonce,
 			}
 			_, err := op.ValidateAuthRequestClient(context.Background(), authReq, client, nil)
 			if !tt.wantErr {

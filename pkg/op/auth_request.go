@@ -187,6 +187,14 @@ func Authorize(w http.ResponseWriter, r *http.Request, authorizer Authorizer) {
 			AuthRequestError(w, r, authReq, err, authorizer)
 			return
 		}
+		// The same goes for the nonce of a request for an ID Token.
+		if err := ValidateAuthReqNonce(authReq.ResponseType, authReq.Nonce); err != nil {
+			if !redirectURIRegistered(client, authReq.RedirectURI) {
+				err = oidc.ErrInvalidRequestRedirectURI().WithDescription(nonceRequired)
+			}
+			AuthRequestError(w, r, authReq, err, authorizer)
+			return
+		}
 	}
 	req, err := authorizer.Storage().CreateAuthRequest(ctx, authReq, userID)
 	if err != nil {
@@ -319,6 +327,9 @@ func ValidateAuthRequestClient(ctx context.Context, authReq *oidc.AuthRequest, c
 		return "", err
 	}
 	if err := ValidateAuthReqResponseType(client, authReq.ResponseType); err != nil {
+		return "", err
+	}
+	if err := ValidateAuthReqNonce(authReq.ResponseType, authReq.Nonce); err != nil {
 		return "", err
 	}
 	if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
@@ -493,6 +504,24 @@ func ValidateAuthReqResponseType(client Client, responseType oidc.ResponseType) 
 	if !ContainsResponseType(client.ResponseTypes(), responseType) {
 		return oidc.ErrUnauthorizedClient().WithDescription("The requested response type is missing in the client configuration. " +
 			"If you have any questions, you may contact the administrator of the application.")
+	}
+	return nil
+}
+
+const nonceRequired = "The nonce parameter is required when an ID Token is requested from the authorization endpoint. " +
+	"If you have any questions, you may contact the administrator of the application."
+
+// ValidateAuthReqNonce validates that a nonce is passed when the response_type
+// asks for an ID Token from the authorization endpoint, as OpenID Connect
+// Core 1.0, section 3.2.2.1, requires. That is every response_type with
+// id_token among its values, in any order. Without it, as in the code flow,
+// the nonce is optional.
+func ValidateAuthReqNonce(responseType oidc.ResponseType, nonce string) error {
+	if nonce != "" {
+		return nil
+	}
+	if slices.Contains(strings.Fields(string(responseType)), string(oidc.ResponseTypeIDTokenOnly)) {
+		return oidc.ErrInvalidRequest().WithDescription(nonceRequired)
 	}
 	return nil
 }

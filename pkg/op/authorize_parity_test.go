@@ -172,6 +172,36 @@ func TestAuthorizeErrorParity(t *testing.T) {
 	}
 }
 
+// TestAuthorizeImplicitFlowNonceParity holds the two dispatch paths to the
+// nonce that OpenID Connect Core 1.0, section 3.2.2.1, requires in the
+// implicit flow. It needs a client of its own, because the parity client has
+// only registered the `code` response type.
+func TestAuthorizeImplicitFlowNonceParity(t *testing.T) {
+	const clientID = "parity-implicit"
+	storage.RegisterClients(storage.WebClient(clientID, "secret", parityRedirectURI))
+
+	for _, responseType := range []oidc.ResponseType{oidc.ResponseTypeIDTokenOnly, oidc.ResponseTypeIDToken} {
+		t.Run(string(responseType), func(t *testing.T) {
+			for _, path := range authorizePaths(testProvider) {
+				t.Run(path.name, func(t *testing.T) {
+					query := parityQuery()
+					query.Set("client_id", clientID)
+					query.Set("response_type", string(responseType))
+
+					params := assertDelivered(t, getAuthorize(t, testProvider, path.handler, query), "invalid_request")
+					assert.Contains(t, params.Get("error_description"), "nonce")
+
+					query.Set("nonce", "parity-nonce")
+					rec := getAuthorize(t, testProvider, path.handler, query)
+					require.Equal(t, http.StatusFound, rec.Code)
+					assert.Contains(t, rec.Header().Get("Location"), "/login/username?authRequestID=",
+						"a request with a nonce must reach the login")
+				})
+			}
+		})
+	}
+}
+
 // TestAuthorizeRequestObjectNotSupportedParity covers the one refusal that
 // needs a provider configured without Request Object support, which the shared
 // testProvider has enabled.
