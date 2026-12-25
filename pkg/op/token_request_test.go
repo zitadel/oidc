@@ -124,6 +124,24 @@ func TestAuthorizeCodeChallenge(t *testing.T) {
 			},
 		},
 		{
+			// Storages built on example/server/storage before v3.37.0 store an
+			// empty challenge for a request without PKCE.
+			name:          "empty stored code_challenge and no code_verifier",
+			codeVerifier:  "",
+			codeChallenge: &oidc.CodeChallenge{Challenge: "", Method: oidc.CodeChallengeMethodPlain},
+			want: func(t *testing.T, err error) {
+				assert.Nil(t, err)
+			},
+		},
+		{
+			name:          "empty stored code_challenge and a code_verifier",
+			codeVerifier:  "code_verifier",
+			codeChallenge: &oidc.CodeChallenge{Challenge: "", Method: oidc.CodeChallengeMethodPlain},
+			want: func(t *testing.T, err error) {
+				assert.ErrorContains(t, err, "code_verifier unexpectedly provided")
+			},
+		},
+		{
 			name:         "empty code_verifier",
 			codeVerifier: "",
 			codeChallenge: &oidc.CodeChallenge{

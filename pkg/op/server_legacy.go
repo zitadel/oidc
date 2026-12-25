@@ -250,10 +250,11 @@ func (s *LegacyServer) CodeExchange(ctx context.Context, r *ClientRequest[oidc.A
 	if err != nil {
 		return nil, err
 	}
-	if r.Client.AuthMethod() == oidc.AuthMethodNone || r.Data.CodeVerifier != "" {
-		if err = AuthorizeCodeChallenge(r.Data.CodeVerifier, authReq.GetCodeChallenge()); err != nil {
-			return nil, err
-		}
+	// Checked for every client: a code issued with a code_challenge needs its
+	// code_verifier, and a code_verifier is refused for a code issued without
+	// one (PKCE downgrade). RFC 9700 section 2.1.1.
+	if err = AuthorizeCodeChallenge(r.Data.CodeVerifier, authReq.GetCodeChallenge()); err != nil {
+		return nil, err
 	}
 	if r.Client.GetID() != authReq.GetClientID() {
 		return nil, oidc.ErrInvalidGrant()

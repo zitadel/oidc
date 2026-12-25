@@ -166,7 +166,11 @@ func AuthorizeClientIDSecret(ctx context.Context, clientID, clientSecret string,
 // AuthorizeCodeChallenge authorizes a client by validating the code_verifier against the previously sent
 // code_challenge of the auth request (PKCE)
 func AuthorizeCodeChallenge(codeVerifier string, challenge *oidc.CodeChallenge) error {
-	if challenge == nil {
+	// A stored challenge with an empty value is no challenge: an authorization
+	// request with an empty code_challenge starts no PKCE, and storages built on
+	// example/server/storage before v3.37.0 store exactly that for requests
+	// without PKCE.
+	if challenge == nil || challenge.Challenge == "" {
 		if codeVerifier != "" {
 			return oidc.ErrInvalidRequest().WithDescription("code_verifier unexpectedly provided")
 		}

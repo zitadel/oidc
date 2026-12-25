@@ -3,6 +3,7 @@ package op
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1632,6 +1633,159 @@ func Test_decodeRequest(t *testing.T) {
 			got, err := decodeRequest[dst](schema.NewDecoder(), tt.args.r, tt.args.postOnly)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// WithPKCERequiredForPublicClients refuses a code request without a
+// code_challenge from a public client at its redirect_uri, and changes
+// nothing else. RFC 9700 section 2.1.1, RFC 7636 section 4.4.1.
+func Test_webServer_authorizeHandler_pkceRequired(t *testing.T) {
+	publicImplicit := newClient(clientTypeNative)
+	publicImplicit.responseTypes = append(publicImplicit.responseTypes, oidc.ResponseTypeIDToken)
+	// A native app holding a secret is still public (RFC 8252 section 8.5).
+	nativeWithSecret := newClient(clientTypeNative)
+	nativeWithSecret.authMethod = oidc.AuthMethodBasic
+	const state = "state-1044"
+	tests := []struct {
+		name         string
+		option       bool
+		client       *testClient
+		responseType oidc.ResponseType
+		challenge    bool
+		wantError    string
+	}{
+		{name: "option on, public client, code, no challenge", option: true, client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, wantError: string(oidc.InvalidRequest)},
+		{name: "option on, public client, code, with challenge", option: true, client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option on, native client with a secret, code, no challenge", option: true, client: nativeWithSecret, responseType: oidc.ResponseTypeCode, wantError: string(oidc.InvalidRequest)},
+		{name: "option on, native client with a secret, code, with challenge", option: true, client: nativeWithSecret, responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option on, confidential client, code, no challenge", option: true, client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode},
+		{name: "option on, confidential client, code, with challenge", option: true, client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option on, public client, implicit, no challenge", option: true, client: publicImplicit, responseType: oidc.ResponseTypeIDToken},
+		{name: "option on, confidential client, implicit, no challenge", option: true, client: newClient(clientTypeUserAgent), responseType: oidc.ResponseTypeIDToken},
+		{name: "option off, public client, code, no challenge", client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode},
+		{name: "option off, public client, code, with challenge", client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, challenge: true},
+		{name: "option off, confidential client, code, no challenge", client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode},
+		{name: "option off, public client, implicit, no challenge", client: publicImplicit, responseType: oidc.ResponseTypeIDToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := url.Values{
+				"client_id":     []string{tt.client.GetID()},
+				"response_type": []string{string(tt.responseType)},
+				"scope":         []string{"openid"},
+				"redirect_uri":  []string{"https://registered.com/callback"},
+				"state":         []string{state},
+				"nonce":         []string{"nonce-1044"},
+			}
+			if tt.challenge {
+				query.Set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+				query.Set("code_challenge_method", string(oidc.CodeChallengeMethodS256))
+			}
+			s := &webServer{
+				server:  &redirectingAuthorizer{requestVerifier{client: tt.client}},
+				decoder: testDecoder,
+				encoder: testEncoder,
+			}
+			if tt.option {
+				WithPKCERequiredForPublicClients()(s)
+			}
+			w := httptest.NewRecorder()
+			s.authorizeHandler(w, httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil))
+
+			res := w.Result()
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusFound, res.StatusCode, "body: %s", body)
+			location := res.Header.Get("Location")
+			if tt.wantError == "" {
+				// Accepted: Authorize ran and sent the user to the login page.
+				assert.Equal(t, "/login?id=authReqID", location)
+				return
+			}
+			target, err := url.Parse(location)
+			require.NoError(t, err)
+			assert.Equal(t, "https://registered.com/callback", target.Scheme+"://"+target.Host+target.Path)
+			params := target.Query()
+			assert.Equal(t, tt.wantError, params.Get("error"))
+			assert.Equal(t, "code_challenge required", params.Get("error_description"))
+			assert.Equal(t, state, params.Get("state"))
+		})
+	}
+}
+
+// A request object the Server has not applied is left to Authorize, which
+// refuses it with request_not_supported (OIDC Core 6.1): its code_challenge is
+// not looked at, so the refusal is not code_challenge required.
+func Test_webServer_authorizeHandler_pkceRequired_requestObject(t *testing.T) {
+	client := newClient(clientTypeNative)
+	query := url.Values{
+		"client_id":     []string{client.GetID()},
+		"response_type": []string{string(oidc.ResponseTypeCode)},
+		"scope":         []string{"openid"},
+		"redirect_uri":  []string{"https://registered.com/callback"},
+		"state":         []string{"state-1044"},
+		"request":       []string{"eyJhbGciOiJub25lIn0.eyJjb2RlX2NoYWxsZW5nZSI6IngifQ."},
+	}
+	s := &webServer{
+		server:  &refusingAuthorizer{requestVerifier: requestVerifier{client: client}, err: oidc.ErrRequestNotSupported()},
+		decoder: testDecoder,
+		encoder: testEncoder,
+	}
+	WithPKCERequiredForPublicClients()(s)
+	w := httptest.NewRecorder()
+	s.authorizeHandler(w, httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil))
+
+	res := w.Result()
+	require.Equal(t, http.StatusFound, res.StatusCode)
+	target, err := url.Parse(res.Header.Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, string(oidc.RequestNotSupported), target.Query().Get("error"))
+}
+
+// discoveryServer serves a fixed discovery document.
+type discoveryServer struct {
+	UnimplementedServer
+	methods []oidc.CodeChallengeMethod
+}
+
+func (s *discoveryServer) Discovery(context.Context, *Request[struct{}]) (*Response, error) {
+	return NewResponse(&oidc.DiscoveryConfiguration{
+		Issuer:                        "https://issuer.example",
+		CodeChallengeMethodsSupported: s.methods,
+	}), nil
+}
+
+// Under WithPKCERequiredForPublicClients discovery lists S256, so a relying
+// party that only uses PKCE when discovery lists a method (rp.WithPKCEFromDiscovery)
+// sends the challenge the authorization endpoint now requires.
+func Test_webServer_discovery_pkceRequired(t *testing.T) {
+	tests := []struct {
+		name    string
+		option  bool
+		methods []oidc.CodeChallengeMethod
+		want    []oidc.CodeChallengeMethod
+	}{
+		{name: "option on, S256 not configured", option: true, want: []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}},
+		{name: "option on, S256 configured", option: true, methods: []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}, want: []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodS256}},
+		{name: "option on, plain configured", option: true, methods: []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodPlain}, want: []oidc.CodeChallengeMethod{oidc.CodeChallengeMethodPlain, oidc.CodeChallengeMethodS256}},
+		{name: "option off, S256 not configured", want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := &discoveryServer{methods: tt.methods}
+			var options []ServerOption
+			if tt.option {
+				options = append(options, WithPKCERequiredForPublicClients())
+			}
+			handler := RegisterServer(server, *DefaultEndpoints, options...)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, oidc.DiscoveryEndpoint, nil))
+			require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+			var got oidc.DiscoveryConfiguration
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, tt.want, got.CodeChallengeMethodsSupported)
+			assert.Equal(t, tt.methods, server.methods, "the Server's own slice is not changed")
 		})
 	}
 }

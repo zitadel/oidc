@@ -115,6 +115,12 @@ type Server interface {
 	// grant_type has the value authorization_code
 	// https://openid.net/specs/openid-connect-core-1_0.html#TokenEndpoint
 	// The recommended Response Data type is [oidc.AccessTokenResponse].
+	//
+	// Implementations must call [AuthorizeCodeChallenge] with the request's
+	// code_verifier and the code_challenge stored for the code, for every
+	// client and not only public ones. It refuses a missing code_verifier when a
+	// code_challenge was sent, and a code_verifier when none was (PKCE
+	// downgrade), as RFC 9700 section 2.1.1 requires.
 	CodeExchange(context.Context, *ClientRequest[oidc.AccessTokenRequest]) (*Response, error)
 
 	// RefreshToken returns new Tokens after verifying a Refresh token.
