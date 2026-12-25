@@ -375,6 +375,13 @@ func Test_CodeExchangeHandler_JWTProfileAudience(t *testing.T) {
 	// token endpoint must not appear. Keycloak 26 and Microsoft Entra ID
 	// refuse assertions with more than one audience.
 	assert.Equal(t, oidc.Audience{server.URL}, claims.Audience)
+
+	// The sole audience is sent as a string, as in the example of RFC 7523,
+	// section 4: some servers refuse an array.
+	var payload map[string]any
+	_, err = oidc.ParseToken(assertion, &payload)
+	require.NoError(t, err)
+	assert.Equal(t, server.URL, payload["aud"])
 }
 
 // jwtProfileServer is a discovery document plus token and revocation

@@ -321,6 +321,31 @@ func TestSignedJWTProfileAssertion_JWTID(t *testing.T) {
 	assert.NotEqual(t, first, second)
 }
 
+func TestSignedJWTProfileAssertion_Audience(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, nil)
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name     string
+		audience []string
+		want     any
+	}{
+		{"single audience is a string", []string{"https://issuer.example"}, "https://issuer.example"},
+		{"multiple audiences are an array", []string{"one", "two"}, []any{"one", "two"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assertion, err := SignedJWTProfileAssertion("client", tt.audience, time.Minute, signer)
+			require.NoError(t, err)
+			var payload map[string]any
+			_, err = oidc.ParseToken(assertion, &payload)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, payload["aud"])
+		})
+	}
+}
+
 func pollDeviceAccessToken(ctx context.Context, interval time.Duration, srv *httptest.Server) (*oidc.AccessTokenResponse, error) {
 	return PollDeviceAccessTokenEndpointWithAuthFn(ctx, interval,
 		&DeviceAccessTokenRequest{DeviceAccessTokenRequest: oidc.DeviceAccessTokenRequest{
