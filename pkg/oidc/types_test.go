@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -82,6 +83,71 @@ func TestAudience_UnmarshalText(t *testing.T) {
 				t.Errorf("UnmarshalText() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			assert.ElementsMatch(t, a.Audience, tt.res.audience)
+		})
+	}
+}
+
+func TestAudience_MarshalJSON(t *testing.T) {
+	type claims struct {
+		Audience Audience `json:"aud"`
+	}
+	type claimsOmitEmpty struct {
+		Audience Audience `json:"aud,omitempty"`
+	}
+	tests := []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{"single audience", claims{Audience{"https://127.0.0.1/"}}, `{"aud":"https://127.0.0.1/"}`},
+		{"single audience, pointer", &claims{Audience{"https://127.0.0.1/"}}, `{"aud":"https://127.0.0.1/"}`},
+		{"single audience, omitempty", claimsOmitEmpty{Audience{"one"}}, `{"aud":"one"}`},
+		{"multiple audiences", claims{Audience{"one", "two"}}, `{"aud":["one","two"]}`},
+		{"empty audience", claims{Audience{}}, `{"aud":[]}`},
+		{"nil audience", claims{}, `{"aud":null}`},
+		{"empty audience, omitempty", claimsOmitEmpty{Audience{}}, `{}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := json.Marshal(tt.value)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+// Every type with an aud claim must write a single audience as a string, also
+// when custom claims are merged in, and must read its own output back.
+func TestAudience_MarshalJSON_claimTypes(t *testing.T) {
+	custom := map[string]any{"custom": "claim"}
+	parsedRequest := new(JWTTokenRequest)
+	require.NoError(t, json.Unmarshal([]byte(`{"aud":["one"],"custom":"claim"}`), parsedRequest))
+
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{"AccessTokenClaims", &AccessTokenClaims{TokenClaims: TokenClaims{Audience: Audience{"one"}}, Claims: custom}},
+		{"IDTokenClaims", &IDTokenClaims{TokenClaims: TokenClaims{Audience: Audience{"one"}}, Claims: custom}},
+		{"LogoutTokenClaims", &LogoutTokenClaims{Audience: Audience{"one"}, Claims: custom}},
+		{"IntrospectionResponse", &IntrospectionResponse{Audience: Audience{"one"}, Claims: custom}},
+		{"JWTProfileAssertionClaims", &JWTProfileAssertionClaims{Audience: Audience{"one"}, Claims: custom}},
+		{"JWTTokenRequest", &JWTTokenRequest{Audience: Audience{"one"}}},
+		{"JWTTokenRequest with private claims", parsedRequest},
+		{"RequestObject", &RequestObject{Audience: Audience{"one"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, err := json.Marshal(tt.value)
+			require.NoError(t, err)
+
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(b, &raw))
+			assert.Equal(t, "one", raw["aud"])
+
+			parsed := reflect.New(reflect.TypeOf(tt.value).Elem())
+			require.NoError(t, json.Unmarshal(b, parsed.Interface()))
+			assert.Equal(t, Audience{"one"}, parsed.Elem().FieldByName("Audience").Interface())
 		})
 	}
 }

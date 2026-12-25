@@ -17,6 +17,20 @@ import (
 
 type Audience []string
 
+// MarshalJSON implements json.Marshaler.
+// A single audience is written as a plain string, which some servers require;
+// any other number of audiences is written as an array.
+// RFC 7519, section 4.1.3 allows both forms.
+//
+// The value receiver is needed for the method to be used on values that are
+// not addressable, such as fields of a struct passed by value.
+func (a Audience) MarshalJSON() ([]byte, error) {
+	if len(a) == 1 {
+		return json.Marshal(a[0])
+	}
+	return json.Marshal([]string(a))
+}
+
 func (a *Audience) UnmarshalJSON(text []byte) error {
 	var i any
 	err := json.Unmarshal(text, &i)
