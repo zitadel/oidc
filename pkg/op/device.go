@@ -362,6 +362,12 @@ func (r *DeviceAuthorizationState) GetSubject() string {
 	return r.Subject
 }
 
+// CheckDeviceAuthorizationState returns the state of the device authorization, with an
+// error unless the user approved it.
+//
+// The state of an approved authorization is a copy, as it is used as the request the
+// tokens are created for: changing it, for example to narrow its resources, must not
+// change the state owned by the storage, which may be shared between requests.
 func CheckDeviceAuthorizationState(ctx context.Context, clientID, deviceCode string, exchanger Exchanger) (*DeviceAuthorizationState, error) {
 	ctx, span := Tracer.Start(ctx, "CheckDeviceAuthorizationState")
 	defer span.End()
@@ -382,7 +388,12 @@ func CheckDeviceAuthorizationState(ctx context.Context, clientID, deviceCode str
 		return state, oidc.ErrAccessDenied()
 	}
 	if state.Done {
-		return state, nil
+		request := *state
+		request.Audience = slices.Clone(state.Audience)
+		request.Scopes = slices.Clone(state.Scopes)
+		request.Resource = slices.Clone(state.Resource)
+		request.AMR = slices.Clone(state.AMR)
+		return &request, nil
 	}
 	if time.Now().After(state.Expires) {
 		return state, oidc.ErrExpiredDeviceCode()
@@ -398,9 +409,6 @@ func CheckDeviceAuthorizationState(ctx context.Context, clientID, deviceCode str
 // indicators are not used: the parameter is only checked for its syntax and is
 // ignored, instead of being refused as not granted.
 func ValidateDeviceAccessTokenResources(requestedResources []string, state *DeviceAuthorizationState, storage Storage) error {
-	// The state may be shared between requests by the storage, so a narrowing
-	// of an earlier request must not carry over.
-	state.currentResources = nil
 	if _, ok := storage.(CanStoreDeviceAuthorizationWithResources); !ok {
 		return ValidateResourceIndicators(requestedResources)
 	}
