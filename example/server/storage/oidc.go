@@ -86,7 +86,7 @@ func (a *AuthRequest) GetAudience() []string {
 
 // GetAccessTokenAudience implements the optional op.AccessTokenAudienceRequest
 // interface: unlike the ID token, the access token is addressed to the requested
-// resources as well.
+// resources, if any.
 func (a *AuthRequest) GetAccessTokenAudience() []string {
 	return accessTokenAudience(a.GetAudience(), a.Resource, a.currentResources)
 }
@@ -287,13 +287,13 @@ func (r *RefreshTokenRequest) SetCurrentScopes(scopes []string) {
 
 // accessTokenAudience shows how a Storage implementation can bind the audience of
 // the access token to the resource indicators of [RFC 8707]: the resources a token
-// request narrowed the grant to, or else all granted resources, are added to the
-// audience of the ID token.
+// request narrowed the grant to, or else all granted resources, are the audience.
+// Without resources, it is the audience of the ID token.
 //
-// The client_id is kept in the access token audience, so that the existing
-// behaviour of the example, such as introspection by the client itself, does not
-// change. A real implementation would check the requested resources against a
-// policy of the client, and could restrict the audience to the resources alone.
+// The client_id is not added to the resources, as the token would then be valid for
+// the client as well. In this example, the client can therefore not introspect such
+// a token. A real implementation would also check the requested resources against a
+// policy of the client.
 //
 // [RFC 8707]: https://www.rfc-editor.org/rfc/rfc8707
 func accessTokenAudience(audience, granted, current []string) []string {
@@ -301,7 +301,10 @@ func accessTokenAudience(audience, granted, current []string) []string {
 	if len(current) > 0 {
 		resources = current
 	}
-	result := slices.Clone(audience)
+	if len(resources) == 0 {
+		return slices.Clone(audience)
+	}
+	result := make([]string, 0, len(resources))
 	for _, resource := range resources {
 		if !slices.Contains(result, resource) {
 			result = append(result, resource)

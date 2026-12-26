@@ -593,14 +593,14 @@ func TestDeviceAuthorizationResources(t *testing.T) {
 			GetDeviceAuthorizatonState(context.Background(), "device", response.DeviceCode)
 		require.NoError(t, err)
 		assert.Equal(t, []string{granted, other}, state.GetResource())
-		// the resources are part of the access token audience, not of the ID token
+		// the resources are the audience of the access token, not of the ID token
 		assert.Equal(t, []string{"device"}, state.GetAudience())
-		assert.Equal(t, []string{"device", granted, other}, op.AccessTokenAudience(state))
+		assert.Equal(t, []string{granted, other}, op.AccessTokenAudience(state))
 
 		// a device access token request may narrow the access token audience down,
 		// while the grant, which a refresh token is bound to, is kept
 		require.NoError(t, op.ValidateDeviceAccessTokenResources([]string{granted}, state, storage))
-		assert.Equal(t, []string{"device", granted}, op.AccessTokenAudience(state))
+		assert.Equal(t, []string{granted}, op.AccessTokenAudience(state))
 		assert.Equal(t, []string{"device"}, state.GetAudience())
 		assert.Equal(t, []string{granted, other}, state.GetResource())
 
@@ -676,8 +676,9 @@ func TestDeviceAccessToken_sharedState(t *testing.T) {
 		mcp = "https://mcp.example.com/mcp"
 		api = "https://api.example.com"
 	)
-	fullAudience := []string{"other", "device", mcp, api}
-	mcpAudience := []string{"other", "device", mcp}
+	idTokenAudience := []string{"other", "device"}
+	fullAudience := []string{mcp, api}
+	mcpAudience := []string{mcp}
 
 	deviceStorage := deviceTokenStorage{storage.NewStorage(storage.NewUserStore(testIssuer))}
 	provider, err := op.NewOpenIDProvider(testIssuer, testConfig, deviceStorage, op.WithAllowInsecure())
@@ -737,9 +738,11 @@ func TestDeviceAccessToken_sharedState(t *testing.T) {
 				// a second request without resource parameter is served in between
 				status := requestToken(handler, code, nil, func(full op.TokenRequest) {
 					gotFull = op.AccessTokenAudience(full)
+					assert.Equal(t, idTokenAudience, full.GetAudience())
 				})
 				assert.Equal(t, http.StatusOK, status)
 				gotMCP = op.AccessTokenAudience(narrowed)
+				assert.Equal(t, idTokenAudience, narrowed.GetAudience())
 			})
 			assert.Equal(t, http.StatusOK, status)
 			assert.Equal(t, mcpAudience, gotMCP)
@@ -782,6 +785,7 @@ func TestDeviceAccessToken_sharedState(t *testing.T) {
 					var got []string
 					status := requestToken(handler, code, resource, func(request op.TokenRequest) {
 						got = op.AccessTokenAudience(request)
+						assert.Equal(t, idTokenAudience, request.GetAudience())
 					})
 					assert.Equal(t, http.StatusOK, status)
 					assert.Equal(t, want, got)

@@ -849,7 +849,7 @@ func (s *Storage) StoreDeviceAuthorizationWithResources(ctx context.Context, cli
 		state: &op.DeviceAuthorizationState{
 			ClientID: clientID,
 			Scopes:   scopes,
-			// op.DeviceAuthorizationState adds the resources to the audience of
+			// op.DeviceAuthorizationState uses the resources as the audience of
 			// the access token, but not of the ID token.
 			Resource: resources,
 			Expires:  expires,

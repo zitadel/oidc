@@ -25,14 +25,14 @@ func TestAuthRequestResources(t *testing.T) {
 		assert.Equal(t, []string{"web"}, op.AccessTokenAudience(authReq))
 	})
 
-	t.Run("the requested resources are added to the access token audience only", func(t *testing.T) {
+	t.Run("the requested resources are the audience of the access token only", func(t *testing.T) {
 		authReq := authRequestToInternal(&oidc.AuthRequest{
 			ClientID: "web",
 			Resource: []string{mcpResource, apiResource},
 		}, "id1")
 		assert.Equal(t, []string{mcpResource, apiResource}, authReq.GetResource())
 		assert.Equal(t, []string{"web"}, authReq.GetAudience(), "ID token audience")
-		assert.Equal(t, []string{"web", mcpResource, apiResource}, op.AccessTokenAudience(authReq))
+		assert.Equal(t, []string{mcpResource, apiResource}, op.AccessTokenAudience(authReq))
 	})
 
 	t.Run("a token request narrows the access token audience down", func(t *testing.T) {
@@ -41,9 +41,17 @@ func TestAuthRequestResources(t *testing.T) {
 			Resource: []string{mcpResource, apiResource},
 		}, "id1")
 		require.NoError(t, op.ValidateTokenRequestResources([]string{mcpResource}, authReq))
-		assert.Equal(t, []string{"web", mcpResource}, op.AccessTokenAudience(authReq))
+		assert.Equal(t, []string{mcpResource}, op.AccessTokenAudience(authReq))
 		assert.Equal(t, []string{"web"}, authReq.GetAudience(), "ID token audience")
 		assert.Equal(t, []string{mcpResource, apiResource}, authReq.GetResource(), "the grant is kept")
+	})
+
+	t.Run("a repeated resource is in the access token audience once", func(t *testing.T) {
+		authReq := authRequestToInternal(&oidc.AuthRequest{
+			ClientID: "web",
+			Resource: []string{mcpResource, apiResource, mcpResource},
+		}, "id1")
+		assert.Equal(t, []string{mcpResource, apiResource}, op.AccessTokenAudience(authReq))
 	})
 }
 
@@ -67,7 +75,7 @@ func TestRefreshTokenResourceGrant(t *testing.T) {
 	accessTokenID, refreshToken, _, err := s.CreateAccessAndRefreshTokens(ctx, authReq, "")
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"web", mcpResource}, s.tokens[accessTokenID].Audience)
+	assert.Equal(t, []string{mcpResource}, s.tokens[accessTokenID].Audience)
 	stored := s.refreshTokens[refreshToken]
 	assert.Equal(t, []string{mcpResource, apiResource}, stored.Resource)
 	assert.Equal(t, []string{"web"}, stored.Audience)
@@ -81,14 +89,14 @@ func TestRefreshTokenResourceGrant(t *testing.T) {
 
 	accessTokenID, newRefreshToken, _, err := s.CreateAccessAndRefreshTokens(ctx, request, refreshToken)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"web", apiResource}, s.tokens[accessTokenID].Audience)
+	assert.Equal(t, []string{apiResource}, s.tokens[accessTokenID].Audience)
 	assert.Equal(t, []string{mcpResource, apiResource}, s.refreshTokens[newRefreshToken].Resource)
 
 	// without a resource parameter the access token is valid for the full grant
 	request, err = s.TokenRequestByRefreshToken(ctx, newRefreshToken)
 	require.NoError(t, err)
 	require.NoError(t, op.ValidateTokenRequestResources(nil, request))
-	assert.Equal(t, []string{"web", mcpResource, apiResource}, op.AccessTokenAudience(request))
+	assert.Equal(t, []string{mcpResource, apiResource}, op.AccessTokenAudience(request))
 
 	// but not for a resource that was never granted
 	err = op.ValidateTokenRequestResources([]string{"https://other.example.com"}, request)
@@ -128,9 +136,8 @@ func TestRefreshTokenWithoutResourceGrant(t *testing.T) {
 	assert.Equal(t, []string{"web"}, op.AccessTokenAudience(request))
 }
 
-// TestTokenAudiences checks the audience of the issued tokens: the resources are
-// part of the access token audience, while the ID token stays addressed to the
-// client.
+// TestTokenAudiences checks the audience of the issued tokens: the access token is
+// addressed to the resources only, and the ID token to the client.
 func TestTokenAudiences(t *testing.T) {
 	ctx := op.ContextWithIssuer(context.Background(), "https://localhost:9998/")
 	s := NewStorageWithClients(NewUserStore("https://localhost:9998/"), map[string]*Client{
@@ -153,7 +160,7 @@ func TestTokenAudiences(t *testing.T) {
 	accessClaims := new(oidc.AccessTokenClaims)
 	_, err = oidc.ParseToken(accessToken, accessClaims)
 	require.NoError(t, err)
-	assert.Equal(t, oidc.Audience{"web", mcpResource}, accessClaims.Audience)
+	assert.Equal(t, oidc.Audience{mcpResource}, accessClaims.Audience)
 
 	idToken, err := op.CreateIDToken(ctx, "https://localhost:9998/", authReq, time.Minute, "", "", s, client)
 	require.NoError(t, err)

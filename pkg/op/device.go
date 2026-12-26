@@ -286,8 +286,8 @@ type DeviceAuthorizationState struct {
 	// the device authorization request, as far as the storage implements
 	// [CanStoreDeviceAuthorizationWithResources] and returns them here.
 	//
-	// The resources are added to the audience of the access token, but not of the ID
-	// token, see GetAccessTokenAudience. The device access token request may narrow
+	// The resources are the audience of the access token, but not of the ID token,
+	// see GetAccessTokenAudience. The device access token request may narrow
 	// them with its own `resource` parameter, which only affects the access token: a
 	// refresh token stays bound to the full grant reported by GetResource.
 	//
@@ -339,9 +339,9 @@ func (r *DeviceAuthorizationState) SetCurrentResources(resources []string) {
 }
 
 // GetAccessTokenAudience implements the [AccessTokenAudienceRequest] interface. The
-// audience of the access token is the audience of the ID token (see GetAudience) plus
-// the granted resources, or the subset a device access token request narrowed them
-// to, used as audience values as [RFC 8707] intends.
+// audience of the access token are the granted resources, or the subset a device access
+// token request narrowed them to, used as audience values as [RFC 8707] intends.
+// Without resources, it is the audience of the ID token (see GetAudience).
 //
 // [RFC 8707]: https://www.rfc-editor.org/rfc/rfc8707
 func (r *DeviceAuthorizationState) GetAccessTokenAudience() []string {
@@ -349,7 +349,10 @@ func (r *DeviceAuthorizationState) GetAccessTokenAudience() []string {
 	if len(r.currentResources) > 0 {
 		resources = r.currentResources
 	}
-	audience := slices.Clone(r.GetAudience())
+	if len(resources) == 0 {
+		return slices.Clone(r.GetAudience())
+	}
+	audience := make([]string, 0, len(resources))
 	for _, resource := range resources {
 		if !slices.Contains(audience, resource) {
 			audience = append(audience, resource)
