@@ -2,15 +2,26 @@
 
 ## Did you find a bug?
 
-Please file an issue [here](https://github.com/zitadel/oidc/issues/new?assignees=&labels=bug&template=bug_report.md&title=).
+Please file an issue [here](https://github.com/zitadel/oidc/issues/new?template=bug_report.yaml).
 
 Bugs are evaluated every day as soon as possible.
 
 ## Enhancement
 
-Do you miss a feature? Please file an issue [here](https://github.com/zitadel/oidc/issues/new?assignees=&labels=enhancement&template=feature_request.md&title=)
+Do you miss a feature? Please file an issue [here](https://github.com/zitadel/oidc/issues/new?template=enhancement.yaml).
 
 Enhancements are discussed and evaluated every Wednesday by the ZITADEL core team.
+
+## Issue types
+
+Every issue has exactly one type. A triage bot checks new issues and may correct the type, ask for missing details, or point out a possible duplicate.
+
+| Type | Who files it | Use it for |
+|---|---|---|
+| Bug | everyone | Behaviour that contradicts documented or intended behaviour, or a regression. Not following a spec or RFC is a bug only if the [Features](README.md#features) table lists that spec as supported. |
+| Enhancement | everyone | New functionality, including support for a spec or RFC section that the Features table does not list as supported yet. Missing documentation is an enhancement, wrong documentation is a bug. |
+| Task | maintainers | A specific piece of work, optionally with a rough implementation plan. Often a follow-up found while working on something else, so the context is not lost. Someone still picks it up manually. |
+| Epic | maintainers | Groups larger chunks of work as sub-issues, with context, outcome, scope and acceptance criteria. |
 
 ## Grab an Issues
 
