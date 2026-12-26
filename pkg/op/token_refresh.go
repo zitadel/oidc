@@ -147,6 +147,12 @@ func RefreshTokenRequestByRefreshToken(ctx context.Context, storage Storage, ref
 
 	request, err := storage.TokenRequestByRefreshToken(ctx, refreshToken)
 	if err != nil {
+		// Keep an OAuth error that the storage chose, such as server_error
+		// when its database is down, so the client keeps its refresh token.
+		var oidcErr *oidc.Error
+		if errors.As(err, &oidcErr) {
+			return nil, err
+		}
 		return nil, oidc.ErrInvalidGrant().WithParent(err)
 	}
 	return request, nil
