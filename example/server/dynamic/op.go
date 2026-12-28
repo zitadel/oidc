@@ -125,6 +125,9 @@ func newDynamicOP(ctx context.Context, storage op.Storage, key [32]byte, keyId s
 		//enables use of the `request` Object parameter
 		RequestObjectSupported: true,
 
+		// enables resource indicators (RFC 8707)
+		ResourceIndicatorsSupported: true,
+
 		//this example has only static texts (in English), so we'll set the here accordingly
 		SupportedUILocales: []language.Tag{language.English},
 	}
