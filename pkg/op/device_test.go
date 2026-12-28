@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	mr "math/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -109,6 +112,14 @@ func TestParseDeviceCodeRequest(t *testing.T) {
 			req: &oidc.DeviceAuthorizationRequest{
 				Scopes:   oidc.SpaceDelimitedArray{"foo", "bar"},
 				ClientID: "device",
+			},
+		},
+		{
+			name: "resource indicators",
+			req: &oidc.DeviceAuthorizationRequest{
+				Scopes:   oidc.SpaceDelimitedArray{"foo", "bar"},
+				ClientID: "device",
+				Resource: []string{"https://mcp.example.com/mcp", "https://api.example.com"},
 			},
 		},
 	}
@@ -533,6 +544,255 @@ func TestCreateDeviceTokenResponse(t *testing.T) {
 			if tt.wantIDToken {
 				assert.NotEmpty(t, got.IDToken, "id token")
 			}
+		})
+	}
+}
+
+func TestDeviceAuthorizationResources(t *testing.T) {
+	newRequest := func(resource ...string) *http.Request {
+		req := &oidc.DeviceAuthorizationRequest{
+			Scopes:   []string{"foo", "bar"},
+			ClientID: "device",
+			Resource: resource,
+		}
+		values := make(url.Values)
+		testProvider.Encoder().Encode(req, values)
+
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(values.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return r.WithContext(op.ContextWithIssuer(r.Context(), testIssuer))
+	}
+
+	t.Run("invalid resource is rejected", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		op.DeviceAuthorizationHandler(testProvider)(w, newRequest("/mcp"))
+
+		result := w.Result()
+		assert.Equal(t, http.StatusBadRequest, result.StatusCode)
+		body, _ := io.ReadAll(result.Body)
+		assert.Contains(t, string(body), string(oidc.InvalidTarget))
+	})
+
+	t.Run("resources are stored and narrowed on the token request", func(t *testing.T) {
+		const (
+			granted = "https://mcp.example.com/mcp"
+			other   = "https://api.example.com"
+		)
+
+		w := httptest.NewRecorder()
+		op.DeviceAuthorizationHandler(testProvider)(w, newRequest(granted, other))
+
+		result := w.Result()
+		require.Less(t, result.StatusCode, 300)
+
+		response := new(oidc.DeviceAuthorizationResponse)
+		require.NoError(t, json.NewDecoder(result.Body).Decode(response))
+
+		storage := testProvider.Storage()
+		state, err := storage.(op.DeviceAuthorizationStorage).
+			GetDeviceAuthorizatonState(context.Background(), "device", response.DeviceCode)
+		require.NoError(t, err)
+		assert.Equal(t, []string{granted, other}, state.GetResource())
+		// the resources are the audience of the access token, not of the ID token
+		assert.Equal(t, []string{"device"}, state.GetAudience())
+		assert.Equal(t, []string{granted, other}, op.AccessTokenAudience(state))
+
+		// a device access token request may narrow the access token audience down,
+		// while the grant, which a refresh token is bound to, is kept
+		require.NoError(t, op.ValidateDeviceAccessTokenResources([]string{granted}, state, storage))
+		assert.Equal(t, []string{granted}, op.AccessTokenAudience(state))
+		assert.Equal(t, []string{"device"}, state.GetAudience())
+		assert.Equal(t, []string{granted, other}, state.GetResource())
+
+		// but may not ask for a resource that was never granted
+		err = op.ValidateDeviceAccessTokenResources([]string{"https://other.example.com"}, state, storage)
+		require.Error(t, err)
+		var oidcErr *oidc.Error
+		require.ErrorAs(t, err, &oidcErr)
+		assert.Equal(t, oidc.InvalidTarget, oidcErr.ErrorType)
+	})
+
+	t.Run("a device authorization without resources grants none", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		op.DeviceAuthorizationHandler(testProvider)(w, newRequest())
+
+		response := new(oidc.DeviceAuthorizationResponse)
+		require.NoError(t, json.NewDecoder(w.Result().Body).Decode(response))
+
+		storage := testProvider.Storage()
+		state, err := storage.(op.DeviceAuthorizationStorage).
+			GetDeviceAuthorizatonState(context.Background(), "device", response.DeviceCode)
+		require.NoError(t, err)
+
+		err = op.ValidateDeviceAccessTokenResources([]string{"https://mcp.example.com/mcp"}, state, storage)
+		var oidcErr *oidc.Error
+		require.ErrorAs(t, err, &oidcErr)
+		assert.Equal(t, oidc.InvalidTarget, oidcErr.ErrorType)
+	})
+
+	t.Run("invalid resource is a bad request on the op.Server path", func(t *testing.T) {
+		server := op.RegisterLegacyServer(op.NewLegacyServer(testProvider, *op.DefaultEndpoints), op.AuthorizeCallbackHandler(testProvider))
+		r := newRequest("/mcp")
+		r.URL.Path = testProvider.DeviceAuthorizationEndpoint().Relative()
+		r.SetBasicAuth("device", "secret")
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, r)
+
+		result := w.Result()
+		assert.Equal(t, http.StatusBadRequest, result.StatusCode)
+		body, _ := io.ReadAll(result.Body)
+		assert.Contains(t, string(body), string(oidc.InvalidTarget))
+	})
+}
+
+func TestValidateDeviceAccessTokenResources_storageWithoutResources(t *testing.T) {
+	// A storage that does not store resources does not use resource indicators,
+	// so the parameter is only checked for its syntax.
+	state := &op.DeviceAuthorizationState{ClientID: "device"}
+	require.NoError(t, op.ValidateDeviceAccessTokenResources([]string{"https://mcp.example.com/mcp"}, state, nil))
+	assert.Equal(t, []string{"device"}, op.AccessTokenAudience(state))
+	require.Error(t, op.ValidateDeviceAccessTokenResources([]string{"/mcp"}, state, nil))
+}
+
+// deviceTokenStorage calls the function in the context of a device token request, if
+// any, when the tokens are about to be created, after the resources were narrowed.
+type deviceTokenStorage struct {
+	*storage.Storage
+}
+
+type onCreateAccessTokenKey struct{}
+
+func (s deviceTokenStorage) CreateAccessToken(ctx context.Context, request op.TokenRequest) (string, time.Time, error) {
+	if onCreate, ok := ctx.Value(onCreateAccessTokenKey{}).(func(op.TokenRequest)); ok {
+		onCreate(request)
+	}
+	return s.Storage.CreateAccessToken(ctx, request)
+}
+
+// TestDeviceAccessToken_sharedState checks that device token requests do not change
+// the state returned by the storage, which may be shared between them.
+func TestDeviceAccessToken_sharedState(t *testing.T) {
+	const (
+		mcp = "https://mcp.example.com/mcp"
+		api = "https://api.example.com"
+	)
+	idTokenAudience := []string{"other", "device"}
+	fullAudience := []string{mcp, api}
+	mcpAudience := []string{mcp}
+
+	deviceStorage := deviceTokenStorage{storage.NewStorage(storage.NewUserStore(testIssuer))}
+	provider, err := op.NewOpenIDProvider(testIssuer, testConfig, deviceStorage, op.WithAllowInsecure())
+	require.NoError(t, err)
+
+	handlers := map[string]http.Handler{
+		"DeviceAccessToken": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			op.DeviceAccessToken(w, r, provider)
+		}),
+		"LegacyServer": op.RegisterLegacyServer(op.NewLegacyServer(provider, *op.DefaultEndpoints), op.AuthorizeCallbackHandler(provider)),
+	}
+
+	// newState stores a completed device authorization and returns the state the
+	// storage shares between requests, along with a copy to compare it to.
+	newState := func(t *testing.T, code string) (state *op.DeviceAuthorizationState, before op.DeviceAuthorizationState) {
+		ctx := context.Background()
+		require.NoError(t, deviceStorage.StoreDeviceAuthorizationWithResources(ctx, "device", code, code, time.Now().Add(time.Minute), []string{"foo"}, []string{mcp, api}))
+		require.NoError(t, deviceStorage.CompleteDeviceAuthorization(ctx, code, "tim"))
+		state, err := deviceStorage.GetDeviceAuthorizatonState(ctx, "device", code)
+		require.NoError(t, err)
+		// With spare capacity, appending to the audience writes to the shared array.
+		state.Audience = append(make([]string, 0, 2), "other")
+		state.AMR = []string{"pwd"}
+
+		before = *state
+		before.Audience = slices.Clone(state.Audience)
+		before.Scopes = slices.Clone(state.Scopes)
+		before.Resource = slices.Clone(state.Resource)
+		before.AMR = slices.Clone(state.AMR)
+		return state, before
+	}
+	assertUnchanged := func(t *testing.T, state *op.DeviceAuthorizationState, before op.DeviceAuthorizationState) {
+		assert.Equal(t, before, *state)
+		assert.Equal(t, []string{"other", ""}, state.Audience[:2])
+	}
+	requestToken := func(handler http.Handler, code string, resource []string, onCreate func(op.TokenRequest)) int {
+		values := url.Values{
+			"grant_type":  {string(oidc.GrantTypeDeviceCode)},
+			"device_code": {code},
+			"resource":    resource,
+		}
+		r := httptest.NewRequest(http.MethodPost, provider.TokenEndpoint().Relative(), strings.NewReader(values.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.SetBasicAuth("device", "secret")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), onCreateAccessTokenKey{}, onCreate)))
+		return w.Code
+	}
+
+	for name, handler := range handlers {
+		t.Run(name+" interleaved", func(t *testing.T) {
+			code := name + "-interleaved"
+			state, before := newState(t, code)
+
+			var gotMCP, gotFull []string
+			status := requestToken(handler, code, []string{mcp}, func(narrowed op.TokenRequest) {
+				// a second request without resource parameter is served in between
+				status := requestToken(handler, code, nil, func(full op.TokenRequest) {
+					gotFull = op.AccessTokenAudience(full)
+					assert.Equal(t, idTokenAudience, full.GetAudience())
+				})
+				assert.Equal(t, http.StatusOK, status)
+				gotMCP = op.AccessTokenAudience(narrowed)
+				assert.Equal(t, idTokenAudience, narrowed.GetAudience())
+			})
+			assert.Equal(t, http.StatusOK, status)
+			assert.Equal(t, mcpAudience, gotMCP)
+			assert.Equal(t, fullAudience, gotFull)
+			assertUnchanged(t, state, before)
+		})
+
+		t.Run(name+" modified by storage", func(t *testing.T) {
+			code := name + "-modified"
+			state, before := newState(t, code)
+
+			status := requestToken(handler, code, nil, func(request op.TokenRequest) {
+				deviceRequest := request.(*op.DeviceAuthorizationState)
+				for _, values := range [][]string{
+					deviceRequest.Audience,
+					deviceRequest.Scopes,
+					deviceRequest.Resource,
+					deviceRequest.AMR,
+				} {
+					values[0] = "modified"
+				}
+			})
+			assert.Equal(t, http.StatusOK, status)
+			assertUnchanged(t, state, before)
+		})
+
+		t.Run(name+" concurrent", func(t *testing.T) {
+			code := name + "-concurrent"
+			state, before := newState(t, code)
+
+			var wg sync.WaitGroup
+			for i := range 20 {
+				resource, want := []string{mcp}, mcpAudience
+				if i%2 == 1 {
+					resource, want = nil, fullAudience
+				}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					var got []string
+					status := requestToken(handler, code, resource, func(request op.TokenRequest) {
+						got = op.AccessTokenAudience(request)
+						assert.Equal(t, idTokenAudience, request.GetAudience())
+					})
+					assert.Equal(t, http.StatusOK, status)
+					assert.Equal(t, want, got)
+				}()
+			}
+			wg.Wait()
+			assertUnchanged(t, state, before)
 		})
 	}
 }
