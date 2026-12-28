@@ -56,6 +56,21 @@ func AuthRequestError(w http.ResponseWriter, r *http.Request, authReq ErrAuthReq
 	if rm, ok := authReq.(interface{ GetResponseMode() oidc.ResponseMode }); ok {
 		responseMode = rm.GetResponseMode()
 	}
+	if responseMode == oidc.ResponseModeFormPost && redirectURIAcceptsFormPost(authReq.GetRedirectURI()) {
+		page, err := renderFormPostPage(authReq.GetRedirectURI(), e, authorizer.Encoder(), AuthorizationResponseIss(r.Context(), authorizer))
+		if err != nil {
+			args = append(args, slog.Any("error", err))
+			slog.ErrorContext(r.Context(), "auth response form post", args...)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		slog.Log(r.Context(), e.LogLevel(), "auth request", args...)
+		if err := writeFormPostPage(w, page); err != nil {
+			args = append(args, slog.Any("error", err))
+			slog.ErrorContext(r.Context(), "auth response form post", args...)
+		}
+		return
+	}
 	url, err := AuthResponseURLWithIssuer(authReq.GetRedirectURI(), authReq.GetResponseType(), responseMode, e, authorizer.Encoder(), AuthorizationResponseIss(r.Context(), authorizer))
 	if err != nil {
 		args = append(args, slog.Any("error", err))
@@ -80,7 +95,7 @@ func RequestError(w http.ResponseWriter, r *http.Request, err error, _ *slog.Log
 	httphelper.MarshalJSONWithStatus(w, e, status)
 }
 
-// TryErrorRedirect tries to handle an error by redirecting a client.
+// TryErrorRedirect tries to handle an error by delivering it to the redirect URI of the client.
 // If this attempt fails, an error is returned that must be returned
 // to the client instead.
 // It never sets the RFC 9207 iss parameter.
@@ -91,7 +106,13 @@ func TryErrorRedirect(ctx context.Context, authReq ErrAuthRequest, parent error,
 }
 
 // TryErrorRedirectWithIssuer is [TryErrorRedirect] that also sets issuer as the iss parameter (RFC 9207)
-// on the redirect when it is not empty. See [AuthorizationResponseIss].
+// on the response when it is not empty. See [AuthorizationResponseIss].
+//
+// The error is delivered in the response mode of the request. For response_mode=form_post
+// the returned [Redirect] posts the error to the redirect URI when [Server.Authorize] returns it,
+// as OAuth 2.0 Form Post Response Mode requires. Its URL is the equivalent redirect.
+// A redirect URI that is not an http or https URI with a host can't receive a form post
+// and is redirected to in every response mode.
 func TryErrorRedirectWithIssuer(ctx context.Context, authReq ErrAuthRequest, parent error, encoder httphelper.Encoder, issuer string) (*Redirect, error) {
 	e := oidc.DefaultToServerError(parent, parent.Error())
 	args := []any{slog.Any("oidc_error", e)}
@@ -127,9 +148,20 @@ func TryErrorRedirectWithIssuer(ctx context.Context, authReq ErrAuthRequest, par
 		slog.ErrorContext(ctx, "auth response URL", args...)
 		return nil, AsStatusError(err, http.StatusBadRequest)
 	}
+	redirect := NewRedirect(url)
+	if responseMode == oidc.ResponseModeFormPost && redirectURIAcceptsFormPost(authReq.GetRedirectURI()) {
+		redirect.formPostPage, err = renderFormPostPage(authReq.GetRedirectURI(), e, encoder, issuer)
+		if err != nil {
+			args = append(args, slog.Any("error", err))
+			slog.ErrorContext(ctx, "auth response form post", args...)
+			return nil, AsStatusError(err, http.StatusBadRequest)
+		}
+		slog.Log(ctx, e.LogLevel(), "auth request form post", args...)
+		return redirect, nil
+	}
 	args = append(args, slog.String("url", url))
 	slog.Log(ctx, e.LogLevel(), "auth request redirect", args...)
-	return NewRedirect(url), nil
+	return redirect, nil
 }
 
 // StatusError wraps an error with an HTTP status code.

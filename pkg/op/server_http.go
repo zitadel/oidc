@@ -88,7 +88,7 @@ func WithDecoder(decoder httphelper.Decoder) ServerOption {
 
 // WithEncoder overrides the default encoder,
 // which is an [oidc.NewEncoder].
-// It is used to build the error redirect an authorization request
+// It is used to build the error response an authorization request
 // is answered with when it fails after its redirect_uri was validated.
 func WithEncoder(encoder httphelper.Encoder) ServerOption {
 	return func(s *webServer) {

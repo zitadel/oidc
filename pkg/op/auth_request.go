@@ -774,10 +774,27 @@ func AuthResponseFormPost(res http.ResponseWriter, redirectURI string, response 
 // when it is not empty. See [AuthorizationResponseIss].
 // The form is posted to the redirect URI as registered, query included.
 func AuthResponseFormPostWithIssuer(res http.ResponseWriter, redirectURI string, response any, encoder httphelper.Encoder, issuer string) error {
+	page, err := renderFormPostPage(redirectURI, response, encoder, issuer)
+	if err != nil {
+		return err
+	}
+	return writeFormPostPage(res, page)
+}
+
+// redirectURIAcceptsFormPost reports whether a browser can post a form to redirectURI.
+// It can't for the custom scheme of a native app: html/template replaces such a form action
+// with a placeholder, after which the page would submit to the authorization endpoint itself.
+// Without a host, a browser resolves an http or https URI against the authorization endpoint.
+func redirectURIAcceptsFormPost(redirectURI string) bool {
+	uri, err := url.Parse(redirectURI)
+	return err == nil && (uri.Scheme == "https" || uri.Scheme == "http") && uri.Hostname() != ""
+}
+
+func renderFormPostPage(redirectURI string, response any, encoder httphelper.Encoder, issuer string) ([]byte, error) {
 	values := make(map[string][]string)
 	err := encoder.Encode(response, values)
 	if err != nil {
-		return oidc.ErrServerError().WithParent(err)
+		return nil, oidc.ErrServerError().WithParent(err)
 	}
 	if issuer != "" {
 		values["iss"] = []string{issuer}
@@ -794,12 +811,15 @@ func AuthResponseFormPostWithIssuer(res http.ResponseWriter, redirectURI string,
 	var buf bytes.Buffer
 	err = formPostTmpl.Execute(&buf, params)
 	if err != nil {
-		return oidc.ErrServerError().WithParent(err)
+		return nil, oidc.ErrServerError().WithParent(err)
 	}
+	return buf.Bytes(), nil
+}
 
+func writeFormPostPage(res http.ResponseWriter, page []byte) error {
 	res.Header().Set("Cache-Control", "no-store")
 	res.WriteHeader(http.StatusOK)
-	_, err = buf.WriteTo(res)
+	_, err := res.Write(page)
 	if err != nil {
 		return oidc.ErrServerError().WithParent(err)
 	}
