@@ -649,3 +649,64 @@ func Test_RefreshTokens_RefreshedIDToken(t *testing.T) {
 		})
 	}
 }
+
+// RefreshTokensForSubject only accepts an ID token that is issued for the
+// subject of the original ID token (OpenID Connect Core 1.0, section 12.2).
+func Test_RefreshTokensForSubject(t *testing.T) {
+	tests := []struct {
+		name string
+		// subject is the one of the original ID token. The refresh response
+		// has an ID token for tu.ValidSubject.
+		subject      string
+		withoutToken bool
+		oauth2Only   bool
+		wantErr      error
+	}{
+		{name: "same subject", subject: tu.ValidSubject},
+		{name: "other subject", subject: "other", wantErr: ErrRefreshedIDTokenSubNotMatching},
+		{name: "empty subject", subject: "", wantErr: ErrRefreshedIDTokenSubNotMatching},
+		// OpenID Connect Core 1.0, section 12.2: the response might not contain an id_token.
+		{name: "no id_token in the response", subject: "other", withoutToken: true},
+		// An OAuth2 only relying party does not read the ID token.
+		{name: "OAuth2 only", subject: "other", oauth2Only: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			accessToken, _ := tu.ValidAccessToken()
+			idToken, claims := tu.NewIDToken(tu.ValidIssuer, tu.ValidSubject, tu.ValidAudience, tu.ValidExpiration, tu.ValidAuthTime, "", tu.ValidACR, tu.ValidAMR, tu.ValidClientID, tu.ValidSkew, "")
+			response := map[string]any{
+				"access_token":  accessToken,
+				"token_type":    "Bearer",
+				"expires_in":    3600,
+				"refresh_token": "new-refresh-token",
+			}
+			if !tt.withoutToken {
+				response["id_token"] = idToken
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				assert.NoError(t, json.NewEncoder(w).Encode(response))
+			}))
+			t.Cleanup(server.Close)
+			rp := &relyingParty{
+				oauthConfig:     &oauth2.Config{ClientID: tu.ValidClientID, Endpoint: oauth2.Endpoint{TokenURL: server.URL}},
+				httpClient:      server.Client(),
+				idTokenVerifier: testIDTokenVerifier(),
+				oauth2Only:      tt.oauth2Only,
+			}
+
+			got, err := RefreshTokensForSubject[*oidc.IDTokenClaims](t.Context(), rp, "refresh-token", tt.subject, "", "")
+			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErr != nil {
+				assert.Nil(t, got)
+				return
+			}
+			assert.Equal(t, "new-refresh-token", got.RefreshToken)
+			if tt.withoutToken || tt.oauth2Only {
+				assert.Empty(t, got.IDToken)
+				return
+			}
+			assert.Equal(t, claims, got.IDTokenClaims)
+		})
+	}
+}

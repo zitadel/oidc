@@ -143,7 +143,7 @@ func testRelyingPartySession(t *testing.T, wrapServer bool, cookieSpec cookieSpe
 
 	t.Log("------- refresh tokens  ------")
 
-	newTokens, err := rp.RefreshTokens[*oidc.IDTokenClaims](CTX, provider, tokens.RefreshToken, "", "")
+	newTokens, err := rp.RefreshTokensForSubject[*oidc.IDTokenClaims](CTX, provider, tokens.RefreshToken, tokens.IDTokenClaims.Subject, "", "")
 	require.NoError(t, err, "refresh token")
 	assert.NotNil(t, newTokens, "access token")
 	t.Logf("new access token %s", newTokens.AccessToken)

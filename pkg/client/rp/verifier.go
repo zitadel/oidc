@@ -46,7 +46,8 @@ func VerifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenV
 // it SHOULD NOT have a nonce, so a missing one is accepted while a present one is
 // still checked, and its auth_time is that of the original authentication, so
 // max_age is not checked. That section also requires iss, sub and aud to match the
-// original ID token, which is not checked here.
+// original ID token, which is not known here: iss and aud are checked against the
+// issuer and the client ID of the verifier, and sub by [RefreshTokensForSubject].
 func verifyIDToken[C oidc.Claims](ctx context.Context, token string, v *IDTokenVerifier, refreshed bool) (claims C, err error) {
 	ctx, span := client.Tracer.Start(ctx, "VerifyIDToken")
 	defer span.End()

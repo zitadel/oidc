@@ -32,6 +32,8 @@ const (
 var (
 	ErrUserInfoSubNotMatching = errors.New("sub from userinfo does not match the sub from the id_token")
 	ErrInvalidOption          = errors.New("invalid relying party option")
+	// ErrRefreshedIDTokenSubNotMatching is returned by [RefreshTokensForSubject].
+	ErrRefreshedIDTokenSubNotMatching = errors.New("sub from the refreshed id_token does not match the sub from the original id_token")
 )
 
 type pkceState uint8
@@ -872,6 +874,11 @@ func (r RefreshTokenRequest) Auth(req *http.Request) {
 // In case the RP is not OAuth2 only and an IDToken was part of the response,
 // the IDToken and AccessToken will be verified
 // and the IDToken and IDTokenClaims fields will be populated in the returned object.
+//
+// RefreshTokens is for OAuth 2.0, where no ID token is involved. It does not know
+// the ID token of the original authentication, so it cannot verify that a new
+// ID token is issued for the same subject. With OpenID Connect, use
+// [RefreshTokensForSubject].
 func RefreshTokens[C oidc.IDClaims](ctx context.Context, rp RelyingParty, refreshToken, clientAssertion, clientAssertionType string) (*oidc.Tokens[C], error) {
 	ctx, span := client.Tracer.Start(ctx, "RefreshTokens")
 	defer span.End()
@@ -932,6 +939,24 @@ func RefreshTokens[C oidc.IDClaims](ctx context.Context, rp RelyingParty, refres
 		return tokens, nil
 	}
 	return nil, err
+}
+
+// RefreshTokensForSubject is [RefreshTokens] for OpenID Connect. It also verifies
+// that an ID token in the response is issued for subject, the sub claim of the
+// ID token of the original authentication, as required by
+// https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse.
+//
+// For any other subject it returns [ErrRefreshedIDTokenSubNotMatching] and no tokens.
+// A response without an ID token has no subject to verify and is accepted.
+func RefreshTokensForSubject[C oidc.IDClaims](ctx context.Context, rp RelyingParty, refreshToken, subject, clientAssertion, clientAssertionType string) (*oidc.Tokens[C], error) {
+	tokens, err := RefreshTokens[C](ctx, rp, refreshToken, clientAssertion, clientAssertionType)
+	if err != nil {
+		return nil, err
+	}
+	if tokens.IDToken != "" && tokens.IDTokenClaims.GetSubject() != subject {
+		return nil, ErrRefreshedIDTokenSubNotMatching
+	}
+	return tokens, nil
 }
 
 func EndSession(ctx context.Context, rp RelyingParty, idToken, optionalRedirectURI, optionalState, optionalLogoutHint string, optionalLocales oidc.Locales) (*url.URL, error) {

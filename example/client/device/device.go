@@ -102,8 +102,19 @@ func main() {
 	}
 	slog.Info("successfully obtained token", "token", token)
 
+	// A refreshed ID token must be issued for the subject of the first one.
+	var subject string
+	if token.IDToken != "" {
+		claims, err := rp.VerifyTokens[*oidc.IDTokenClaims](ctx, token.AccessToken, token.IDToken, provider.IDTokenVerifier())
+		if err != nil {
+			slog.Error("id token verification failed", "error", err)
+			os.Exit(1)
+		}
+		subject = claims.Subject
+	}
+
 	slog.Info("going to refresh token")
-	refreshedToken, err := rp.RefreshTokens[*oidc.IDTokenClaims](ctx, provider, token.RefreshToken, "", "")
+	refreshedToken, err := rp.RefreshTokensForSubject[*oidc.IDTokenClaims](ctx, provider, token.RefreshToken, subject, "", "")
 	if err != nil {
 		slog.Error("refresh token failed", "error", err)
 		os.Exit(1)
