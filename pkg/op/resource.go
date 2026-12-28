@@ -41,6 +41,9 @@ type ResourceRequest interface {
 // It is only used on requests that also implement [ResourceRequest], so that the
 // requested resources are checked against the grant first.
 //
+// SetCurrentResources modifies the request it receives.
+// Storage must not share an authorization request it returns between token requests.
+//
 // Only the access token is narrowed. GetResource of [ResourceRequest] must keep
 // reporting the full grant, as a refresh token that is issued along with the access
 // token stays bound to the full original grant.
