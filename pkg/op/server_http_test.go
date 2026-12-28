@@ -237,10 +237,11 @@ var testEncoder = oidc.NewEncoder()
 
 // errorRedirect builds the response an authorization request that fails after
 // its redirect_uri was validated is expected to be answered with: the refusal's
-// own parameters at that redirect_uri, state echoed, in the response mode the
-// request selects. It lets a test say which error a request is refused with
-// rather than restate a pre-encoded URL; the encoding itself is covered by
-// TestTryErrorRedirect.
+// own parameters at that redirect_uri, state echoed, in the query or fragment
+// response mode the request selects. It lets a test say which error a request
+// is refused with rather than restate a pre-encoded URL; the encoding itself is
+// covered by TestTryErrorRedirect, and a form_post refusal by
+// TestTryErrorRedirectWithIssuer_formPost.
 func errorRedirect(t *testing.T, authReq *oidc.AuthRequest, refusal error) *Redirect {
 	t.Helper()
 	var oidcErr *oidc.Error

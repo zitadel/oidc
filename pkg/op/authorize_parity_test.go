@@ -1,9 +1,11 @@
 package op_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -188,6 +190,102 @@ func TestAuthorizeRequestObjectNotSupportedParity(t *testing.T) {
 			query.Set("request", "not.a.request.object")
 
 			assertDelivered(t, getAuthorize(t, provider, path.handler, query), "request_not_supported")
+		})
+	}
+}
+
+// TestAuthorizeErrorFormPostParity holds both dispatch paths to delivering an
+// error as a form post when the request asked for it, and only then.
+func TestAuthorizeErrorFormPostParity(t *testing.T) {
+	storage.RegisterClients(storage.WebClient("parity-web", "secret", "https://example.com/callback"))
+
+	tests := []struct {
+		name      string
+		break_    func(url.Values)
+		wantError string
+	}{
+		{
+			name:      "missing response_type",
+			break_:    func(q url.Values) { q.Del("response_type") },
+			wantError: "invalid_request",
+		},
+		{
+			name: "unsupported code_challenge_method",
+			break_: func(q url.Values) {
+				q.Set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+				q.Set("code_challenge_method", "S512")
+			},
+			wantError: "invalid_request",
+		},
+		{
+			// Refused by the storage, after validation.
+			name:      "prompt none, not logged in",
+			break_:    func(q url.Values) { q.Set("prompt", oidc.PromptNone) },
+			wantError: "login_required",
+		},
+	}
+	for _, tt := range tests {
+		for _, path := range authorizePaths(testProvider) {
+			t.Run(tt.name+"/"+path.name, func(t *testing.T) {
+				query := parityQuery()
+				query.Set("client_id", "parity-web")
+				query.Set("redirect_uri", "https://example.com/callback")
+				tt.break_(query)
+
+				assertDeliveredTo(t, getAuthorize(t, testProvider, path.handler, query), "https://example.com/callback", parityState, tt.wantError)
+
+				query.Set("response_mode", string(oidc.ResponseModeFormPost))
+				rec := getAuthorize(t, testProvider, path.handler, query)
+				assert.Equal(t, http.StatusOK, rec.Code)
+				assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+				assert.Empty(t, rec.Header().Get("Location"))
+				assert.Contains(t, rec.Body.String(), `<form method="post" action="https://example.com/callback">`)
+				assert.Contains(t, rec.Body.String(), `name="error" value="`+tt.wantError+`"`)
+				assert.Contains(t, rec.Body.String(), `name="state" value="`+parityState+`"`)
+
+				// The same request sent as a POST (OIDC Core 1.0, section 3.1.2.1).
+				post := httptest.NewRequest(http.MethodPost, testProvider.AuthorizationEndpoint().Absolute(testIssuer), strings.NewReader(query.Encode()))
+				post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				rec = httptest.NewRecorder()
+				path.handler.ServeHTTP(rec, post)
+				assert.Equal(t, http.StatusOK, rec.Code)
+				assert.Contains(t, rec.Body.String(), `name="error" value="`+tt.wantError+`"`)
+
+				// An unregistered redirect_uri must not be posted to either.
+				query.Set("redirect_uri", "https://example.com/elsewhere")
+				rec = getAuthorize(t, testProvider, path.handler, query)
+				assert.Equal(t, http.StatusBadRequest, rec.Code)
+				assert.NotContains(t, rec.Body.String(), "<form")
+			})
+		}
+	}
+}
+
+// TestAuthorizeCallbackErrorFormPostParity covers an error at the auth
+// callback, where the response mode comes from the stored auth request.
+func TestAuthorizeCallbackErrorFormPostParity(t *testing.T) {
+	stor := testProvider.Storage().(routesTestStorage)
+	ctx := op.ContextWithIssuer(context.Background(), testIssuer)
+
+	for _, path := range authorizePaths(testProvider) {
+		t.Run(path.name, func(t *testing.T) {
+			// The auth request is not marked done, so the callback answers interaction_required.
+			authReq, err := stor.CreateAuthRequest(ctx, &oidc.AuthRequest{
+				ClientID:     "web",
+				RedirectURI:  "https://example.com",
+				Scopes:       oidc.SpaceDelimitedArray{oidc.ScopeOpenID},
+				ResponseType: oidc.ResponseTypeCode,
+				ResponseMode: oidc.ResponseModeFormPost,
+				State:        "state1",
+			}, "id1")
+			require.NoError(t, err)
+
+			rec := getAuthCallback(testProvider, path.handler, authReq.GetID())
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Empty(t, rec.Header().Get("Location"))
+			assert.Contains(t, rec.Body.String(), `<form method="post" action="https://example.com">`)
+			assert.Contains(t, rec.Body.String(), `name="error" value="interaction_required"`)
+			assert.Contains(t, rec.Body.String(), `name="state" value="state1"`)
 		})
 	}
 }

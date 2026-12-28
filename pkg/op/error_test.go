@@ -3,6 +3,7 @@ package op
 import (
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -223,6 +224,124 @@ func TestAuthRequestError(t *testing.T) {
 			assert.JSONEq(t, tt.wantLog, gotLog, "log output")
 		})
 	}
+}
+
+// errAuthRequestWithSessionState is an [ErrAuthRequest] that also has a session state.
+type errAuthRequestWithSessionState struct {
+	*oidc.AuthRequest
+}
+
+func (errAuthRequestWithSessionState) GetSessionState() string { return "session1" }
+
+func formPostErrAuthRequest(redirectURI string) ErrAuthRequest {
+	return errAuthRequestWithSessionState{&oidc.AuthRequest{
+		// no response_type: the response mode must be known without it.
+		ClientID:     "123",
+		RedirectURI:  redirectURI,
+		State:        "state1",
+		ResponseMode: oidc.ResponseModeFormPost,
+	}}
+}
+
+// assertFormPost asserts that w is a page that posts wantParams to wantAction.
+func assertFormPost(t *testing.T, w *httptest.ResponseRecorder, wantAction string, wantParams url.Values) {
+	t.Helper()
+	res := w.Result()
+	assert.Equal(t, http.StatusOK, res.StatusCode)
+	assert.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+	assert.Empty(t, res.Header.Get("Location"))
+
+	// Unescaped, because html/template escapes more than HTML requires.
+	page := html.UnescapeString(w.Body.String())
+	assert.Contains(t, page, `<form method="post" action="`+wantAction+`">`)
+	for name, values := range wantParams {
+		assert.Contains(t, page, `name="`+name+`" value="`+values[0]+`"`)
+	}
+}
+
+func TestAuthRequestError_formPost(t *testing.T) {
+	authorizer := &Provider{
+		config:  &Config{AuthorizationResponseIssParameterSupported: true},
+		encoder: oidc.NewEncoder(),
+	}
+	r := httptest.NewRequest(http.MethodGet, "/authorize", nil)
+	r = r.WithContext(ContextWithIssuer(r.Context(), "https://issuer.com"))
+
+	t.Run("form post", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		AuthRequestError(w, r, formPostErrAuthRequest("http://example.com/callback?a=b"), oidc.ErrInteractionRequired().WithDescription("<sign in>"), authorizer)
+		assertFormPost(t, w, "http://example.com/callback?a=b", url.Values{
+			"error":             {"interaction_required"},
+			"error_description": {"<sign in>"},
+			"state":             {"state1"},
+			"session_state":     {"session1"},
+			"iss":               {"https://issuer.com"},
+		})
+		assert.NotContains(t, w.Body.String(), "<sign in>", "the description must be escaped")
+	})
+	t.Run("redirect disabled", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		AuthRequestError(w, r, formPostErrAuthRequest("http://example.com/callback"), oidc.ErrInvalidRequestRedirectURI().WithDescription("oops"), authorizer)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "oops\n", w.Body.String())
+	})
+	t.Run("custom scheme is redirected", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		AuthRequestError(w, r, formPostErrAuthRequest("com.example.app://callback"), oidc.ErrInteractionRequired(), authorizer)
+		assert.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "com.example.app://callback?error=interaction_required&iss=https%3A%2F%2Fissuer.com&session_state=session1&state=state1", w.Header().Get("Location"))
+	})
+	for _, redirectURI := range []string{"https:example.com/callback", "https://:443/callback"} {
+		t.Run(redirectURI+" has no host and is redirected", func(t *testing.T) {
+			w := httptest.NewRecorder()
+			AuthRequestError(w, r, formPostErrAuthRequest(redirectURI), oidc.ErrInteractionRequired(), authorizer)
+			assert.Equal(t, http.StatusFound, w.Code)
+		})
+	}
+}
+
+func TestTryErrorRedirectWithIssuer_formPost(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/authorize", nil)
+	authReq := formPostErrAuthRequest("http://example.com/callback?a=b")
+	parent := oidc.ErrInteractionRequired().WithDescription("<sign in>")
+	wantParams := url.Values{
+		"error":             {"interaction_required"},
+		"error_description": {"<sign in>"},
+		"state":             {"state1"},
+		"session_state":     {"session1"},
+	}
+
+	t.Run("form post", func(t *testing.T) {
+		got, err := TryErrorRedirectWithIssuer(r.Context(), authReq, parent, oidc.NewEncoder(), "https://issuer.com")
+		require.NoError(t, err)
+		// The URL stays the equivalent redirect, for a caller that reads it.
+		assert.Equal(t, "http://example.com/callback?a=b&error=interaction_required&error_description=%3Csign+in%3E&iss=https%3A%2F%2Fissuer.com&session_state=session1&state=state1", got.URL)
+		got.Header.Set("Set-Cookie", "a=b")
+		w := httptest.NewRecorder()
+		got.writeOut(w, r)
+		assertFormPost(t, w, "http://example.com/callback?a=b", wantParams)
+		assert.Contains(t, w.Body.String(), `name="iss" value="https://issuer.com"`)
+		assert.Equal(t, "a=b", w.Header().Get("Set-Cookie"), "the header of the Redirect must be kept")
+	})
+	t.Run("deprecated TryErrorRedirect posts without iss", func(t *testing.T) {
+		got, err := TryErrorRedirect(r.Context(), authReq, parent, oidc.NewEncoder(), nil)
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		got.writeOut(w, r)
+		assertFormPost(t, w, "http://example.com/callback?a=b", wantParams)
+		assert.NotContains(t, w.Body.String(), `name="iss"`)
+	})
+	t.Run("redirect disabled", func(t *testing.T) {
+		disabled := oidc.ErrInvalidRequestRedirectURI().WithDescription("oops")
+		got, err := TryErrorRedirectWithIssuer(r.Context(), authReq, disabled, oidc.NewEncoder(), "")
+		require.ErrorIs(t, err, NewStatusError(disabled, http.StatusBadRequest))
+		assert.Nil(t, got)
+	})
+	t.Run("custom scheme is redirected", func(t *testing.T) {
+		got, err := TryErrorRedirectWithIssuer(r.Context(), formPostErrAuthRequest("com.example.app://callback"), oidc.ErrInteractionRequired(), oidc.NewEncoder(), "")
+		require.NoError(t, err)
+		assert.Equal(t, NewRedirect("com.example.app://callback?error=interaction_required&session_state=session1&state=state1"), got)
+	})
 }
 
 func TestRequestError(t *testing.T) {

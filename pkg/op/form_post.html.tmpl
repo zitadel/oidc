@@ -11,6 +11,13 @@
 {{with .Params.expires_in}}<input type="hidden" name="expires_in" value="{{ index . 0 }}" />{{end}}
 {{- with .Params.iss}}
 <input type="hidden" name="iss" value="{{ index . 0 }}" />{{end}}
+{{- with .Params.error}}
+<input type="hidden" name="error" value="{{ index . 0 }}" />
+{{- with $.Params.error_description}}
+<input type="hidden" name="error_description" value="{{ index . 0 }}" />{{end}}
+{{- with $.Params.session_state}}
+<input type="hidden" name="session_state" value="{{ index . 0 }}" />{{end}}
+{{- end}}
 </form>
 </body>
 </html>

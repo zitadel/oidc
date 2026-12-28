@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -90,8 +91,9 @@ type Server interface {
 	// This method runs after the redirect_uri has been validated against
 	// the Client, so an error returned here is delivered to the client's
 	// redirect_uri as `error`, `error_description` and `state`, per RFC
-	// 6749 section 4.1.2.1. A check whose failure should reach the client
-	// therefore belongs here rather than in [Server.VerifyAuthRequest].
+	// 6749 section 4.1.2.1, in the response_mode of the request. A check
+	// whose failure should reach the client therefore belongs here rather
+	// than in [Server.VerifyAuthRequest].
 	// To have an error written to the response instead, wrap it in a
 	// [StatusError] or return a redirect-disabled [oidc.Error] such as
 	// [oidc.ErrInvalidRequestRedirectURI].
@@ -264,6 +266,11 @@ func (resp *Response) writeOut(w http.ResponseWriter) {
 // The Params field will be encoded and set to the
 // URL's RawQuery field before building the URL.
 //
+// A Redirect from [TryErrorRedirectWithIssuer] for a request with
+// response_mode=form_post posts the error to the client instead.
+// Return that Redirect as it is: a copy that is built from its fields
+// redirects, and a change of its URL does not change where the error is posted.
+//
 // EXPERIMENTAL: may change until v4
 type Redirect struct {
 	// Header map will be merged with the
@@ -271,6 +278,10 @@ type Redirect struct {
 	Header http.Header
 
 	URL string
+
+	// formPostPage is written instead of redirecting to URL when it is set.
+	// See [TryErrorRedirectWithIssuer].
+	formPostPage []byte
 }
 
 func NewRedirect(url string) *Redirect {
@@ -282,6 +293,12 @@ func NewRedirect(url string) *Redirect {
 
 func (red *Redirect) writeOut(w http.ResponseWriter, r *http.Request) {
 	gu.MapMerge(red.Header, w.Header())
+	if red.formPostPage != nil {
+		if err := writeFormPostPage(w, red.formPostPage); err != nil {
+			slog.ErrorContext(r.Context(), "auth response form post", slog.Any("error", err))
+		}
+		return
+	}
 	http.Redirect(w, r, red.URL, http.StatusFound)
 }
 
