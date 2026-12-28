@@ -169,3 +169,20 @@ func TestTokenAudiences(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, oidc.Audience{"web"}, idClaims.Audience)
 }
+
+func TestAuthRequestByCodeIsolatesResources(t *testing.T) {
+	s := NewStorage(NewUserStore("https://localhost:9998/"))
+	s.authRequests["id"] = &AuthRequest{Resource: []string{mcpResource, apiResource}}
+	s.codes["code"] = "id"
+
+	first, err := s.AuthRequestByCode(t.Context(), "code")
+	require.NoError(t, err)
+	require.NoError(t, op.ValidateTokenRequestResources([]string{mcpResource}, first))
+	require.Equal(t, []string{mcpResource}, op.AccessTokenAudience(first))
+
+	second, err := s.AuthRequestByCode(t.Context(), "code")
+	require.NoError(t, err)
+	require.NoError(t, op.ValidateTokenRequestResources([]string{apiResource}, second))
+	assert.Equal(t, []string{apiResource}, op.AccessTokenAudience(second))
+	assert.Equal(t, []string{mcpResource}, op.AccessTokenAudience(first))
+}

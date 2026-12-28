@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,7 +205,14 @@ func (s *Storage) AuthRequestByID(ctx context.Context, id string) (op.AuthReques
 	if !ok {
 		return nil, fmt.Errorf("request not found")
 	}
-	return request, nil
+	// Each code exchange may narrow its own access token audience.
+	result := *request
+	result.Prompt = slices.Clone(request.Prompt)
+	result.UiLocales = slices.Clone(request.UiLocales)
+	result.Scopes = slices.Clone(request.Scopes)
+	result.Resource = slices.Clone(request.Resource)
+	result.currentResources = slices.Clone(request.currentResources)
+	return &result, nil
 }
 
 // AuthRequestByCode implements the op.Storage interface
