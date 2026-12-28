@@ -1044,7 +1044,8 @@ func TestValidateAuthReqNonce(t *testing.T) {
 		{"code id_token without nonce", "code id_token", "", true},
 		{"code id_token token without nonce", "code id_token token", "", true},
 		{"code id_token with nonce", "code id_token", "nonce", false},
-		// No ID Token is returned from the authorization endpoint.
+		// The specification does not require a nonce for these types. AuthResponse
+		// still returns an ID Token for them.
 		{"code token without nonce", "code token", "", false},
 		{"token without nonce", "token", "", false},
 	}
