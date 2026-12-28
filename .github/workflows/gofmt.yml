@@ -1,0 +1,34 @@
+name: Gofmt
+on:
+  push:
+    branches:
+      - main
+      - next-v4
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gofmt:
+    runs-on: ubuntu-26.04
+    name: Gofmt
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt: unformatted files:"
+            echo "$unformatted"
+            gofmt -d $unformatted
+            exit 1
+          fi
