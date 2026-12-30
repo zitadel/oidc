@@ -1,0 +1,33 @@
+name: Issue AI script
+description: Runs one of the issue-ai shell scripts. Inputs and secrets come from the calling step's env.
+inputs:
+  script:
+    description: "`inspect`, `fetch`, `seal`, `apply`, `sandbox` or `report`"
+    required: true
+outputs:
+  skip:
+    description: inspect — true when the issue is not triaged
+    value: ${{ steps.run.outputs.skip }}
+  is_staff:
+    description: inspect — author has write access
+    value: ${{ steps.run.outputs.is_staff }}
+  current_type:
+    description: inspect — current issue type, empty when untyped
+    value: ${{ steps.run.outputs.current_type }}
+  rounds:
+    description: inspect — earlier clarification rounds
+    value: ${{ steps.run.outputs.rounds }}
+  verdict:
+    description: seal — the encrypted triage verdict
+    value: ${{ steps.run.outputs.verdict }}
+  ref:
+    description: fetch — tag of the reported version, empty for the default branch
+    value: ${{ steps.run.outputs.ref }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        SCRIPT: ${{ inputs.script }}
+      run: exec "$GITHUB_ACTION_PATH/$SCRIPT.sh"
