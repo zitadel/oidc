@@ -51,6 +51,23 @@ type Client interface {
 	ClockSkew() time.Duration
 }
 
+// AllowsEmptyScope is an optional interface that can be implemented by
+// implementors of Client.
+//
+// RFC 6749 §3.3 lets an authorization server answer a request that omits the
+// scope with a pre-defined default instead of refusing it. A client that
+// implements this interface and returns true makes that choice: an absent or
+// empty scope is passed on to Authorize with no scopes. A client that does not
+// implement it, or returns false, keeps the refusal of a missing scope.
+//
+// OpenID Connect still requires the openid scope. A client that accepts an
+// empty scope is an OAuth 2.0 client, and the authorization server decides
+// which default the empty request gets.
+type AllowsEmptyScope interface {
+	Client
+	AllowsEmptyScope() bool
+}
+
 // HasRedirectGlobs is an optional interface that can be implemented by implementors of
 // Client. See https://pkg.go.dev/path#Match for glob
 // interpretation. Redirect URIs that match either the non-glob version or the
