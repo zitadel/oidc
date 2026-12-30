@@ -358,9 +358,14 @@ func ValidateAuthReqPrompt(prompts []string, maxAge *uint) (_ *uint, err error) 
 }
 
 // ValidateAuthReqScopes validates the passed scopes and deletes any unsupported scopes.
-// An error is returned if scopes is empty.
+// An error is returned if scopes is empty, unless the client implements
+// [AllowsEmptyScope] and allows it. The empty scope is then returned as no
+// scopes, so the authorization server can apply its own default.
 func ValidateAuthReqScopes(client Client, scopes []string) ([]string, error) {
 	if len(scopes) == 0 {
+		if clientAllowsEmptyScope(client) {
+			return nil, nil
+		}
 		return nil, oidc.ErrInvalidRequest().
 			WithDescription("The scope of your request is missing. Please ensure some scopes are requested. " +
 				"If you have any questions, you may contact the administrator of the application.")
@@ -375,6 +380,13 @@ func ValidateAuthReqScopes(client Client, scopes []string) ([]string, error) {
 			!client.IsScopeAllowed(scope)
 	})
 	return scopes, nil
+}
+
+// clientAllowsEmptyScope reports whether the client opts in to accepting an
+// authorization request that has no scope. A nil client does not.
+func clientAllowsEmptyScope(client Client) bool {
+	allowing, ok := client.(AllowsEmptyScope)
+	return ok && allowing.AllowsEmptyScope()
 }
 
 // checkURIAgainstRedirects just checks against the valid redirect URIs and ignores

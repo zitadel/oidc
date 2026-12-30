@@ -575,6 +575,32 @@ func TestValidateAuthReqScopes(t *testing.T) {
 				scopes: []string{"openid", "email"},
 			},
 		},
+		{
+			"empty scope fails when the client does not allow it",
+			args{
+				&emptyScopeClient{Client: mock.NewClientExpectAny(t, op.ApplicationTypeWeb), allow: false},
+				nil,
+			},
+			res{
+				err: true,
+			},
+		},
+		{
+			"empty scope is accepted when the client allows it",
+			args{
+				&emptyScopeClient{Client: mock.NewClientExpectAny(t, op.ApplicationTypeWeb), allow: true},
+				nil,
+			},
+			res{},
+		},
+		{
+			"absent scope is accepted when the client allows it",
+			args{
+				&emptyScopeClient{Client: mock.NewClientExpectAny(t, op.ApplicationTypeWeb), allow: true},
+				[]string{},
+			},
+			res{},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -585,6 +611,17 @@ func TestValidateAuthReqScopes(t *testing.T) {
 			assert.ElementsMatch(t, scopes, tt.res.scopes)
 		})
 	}
+}
+
+// emptyScopeClient opts a client in to accepting an authorization request
+// that has no scope. allow false keeps the client's refusal.
+type emptyScopeClient struct {
+	op.Client
+	allow bool
+}
+
+func (c *emptyScopeClient) AllowsEmptyScope() bool {
+	return c.allow
 }
 
 func TestValidateAuthReqRedirectURI(t *testing.T) {

@@ -52,13 +52,14 @@ func TestRegisterServer(t *testing.T) {
 }
 
 type testClient struct {
-	id              string
-	appType         ApplicationType
-	authMethod      oidc.AuthMethod
-	accessTokenType AccessTokenType
-	responseTypes   []oidc.ResponseType
-	grantTypes      []oidc.GrantType
-	devMode         bool
+	id               string
+	appType          ApplicationType
+	authMethod       oidc.AuthMethod
+	accessTokenType  AccessTokenType
+	responseTypes    []oidc.ResponseType
+	grantTypes       []oidc.GrantType
+	devMode          bool
+	allowsEmptyScope bool
 }
 
 type clientType string
@@ -170,6 +171,10 @@ func (c *testClient) RestrictAdditionalAccessTokenScopes() func(scopes []string)
 
 func (c *testClient) IsScopeAllowed(scope string) bool {
 	return false
+}
+
+func (c *testClient) AllowsEmptyScope() bool {
+	return c.allowsEmptyScope
 }
 
 func (c *testClient) IDTokenUserinfoClaimsAssertion() bool {
@@ -695,6 +700,32 @@ func Test_webServer_authorize(t *testing.T) {
 			},
 			wantErr:   oidc.ErrInvalidRequest().WithDescription("The prompt parameter `none` must only be used as a single value"),
 			delivered: true,
+		},
+		{
+			name: "missing scopes accepted by an opting-in client",
+			server: &redirectingAuthorizer{
+				requestVerifier: requestVerifier{
+					client: func() *testClient {
+						client := newClient(clientTypeWeb)
+						client.allowsEmptyScope = true
+						return client
+					}(),
+				},
+			},
+			args: args{
+				ctx: context.Background(),
+				r: &Request[oidc.AuthRequest]{
+					Data: &oidc.AuthRequest{
+						ResponseType: oidc.ResponseTypeCode,
+						ClientID:     "web",
+						RedirectURI:  "https://registered.com/callback",
+						MaxAge:       gu.Ptr[uint](300),
+						Prompt:       []string{oidc.PromptNone},
+						State:        "state-empty-scope",
+					},
+				},
+			},
+			want: NewRedirect("login?id=authReqID"),
 		},
 		{
 			name: "missing scopes",
