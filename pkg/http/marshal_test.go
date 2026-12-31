@@ -92,6 +92,24 @@ func TestConcatenateJSON(t *testing.T) {
 	}
 }
 
+func TestConcatenateJSONWhitespaceAndMutation(t *testing.T) {
+	first := []byte("{\"a\":1}\n")
+	second := []byte(" { \"b\":2 } ")
+	got, err := ConcatenateJSON(first, second)
+	assert.NoError(t, err)
+	assert.Equal(t, "{\"a\":1, \"b\":2 }", string(got))
+	assert.Equal(t, "{\"a\":1}\n", string(first))
+	assert.Equal(t, " { \"b\":2 } ", string(second))
+
+	got, err = ConcatenateJSON([]byte(" { } "), []byte("{\"a\":1}\n"))
+	assert.NoError(t, err)
+	assert.Equal(t, "{\"a\":1}", string(got))
+
+	got, err = ConcatenateJSON([]byte("{\"a\":1}\n"), []byte(" { } "))
+	assert.NoError(t, err)
+	assert.Equal(t, "{\"a\":1}", string(got))
+}
+
 func TestMarshalJSONWithStatus(t *testing.T) {
 	type args struct {
 		i      any
