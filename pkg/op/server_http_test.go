@@ -1662,7 +1662,7 @@ func Test_webServer_authorizeHandler_pkceRequired(t *testing.T) {
 		{name: "option on, confidential client, code, no challenge", option: true, client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode},
 		{name: "option on, confidential client, code, with challenge", option: true, client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode, challenge: true},
 		{name: "option on, public client, implicit, no challenge", option: true, client: publicImplicit, responseType: oidc.ResponseTypeIDToken},
-		{name: "option on, confidential client, implicit, no challenge", option: true, client: newClient(clientTypeUserAgent), responseType: oidc.ResponseTypeIDToken},
+		{name: "option on, user agent client, implicit, no challenge", option: true, client: newClient(clientTypeUserAgent), responseType: oidc.ResponseTypeIDToken},
 		{name: "option off, public client, code, no challenge", client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode},
 		{name: "option off, public client, code, with challenge", client: newClient(clientTypeNative), responseType: oidc.ResponseTypeCode, challenge: true},
 		{name: "option off, confidential client, code, no challenge", client: newClient(clientTypeWeb), responseType: oidc.ResponseTypeCode},
@@ -1714,33 +1714,56 @@ func Test_webServer_authorizeHandler_pkceRequired(t *testing.T) {
 	}
 }
 
-// A request object the Server has not applied is left to Authorize, which
-// refuses it with request_not_supported (OIDC Core 6.1): its code_challenge is
-// not looked at, so the refusal is not code_challenge required.
+// A request object the Server has not applied can't have its code_challenge
+// checked, so a public client sending one without a top-level code_challenge
+// is refused with request_not_supported (OIDC Core 6.1) before Authorize runs,
+// even by a Server that would accept it.
 func Test_webServer_authorizeHandler_pkceRequired_requestObject(t *testing.T) {
-	client := newClient(clientTypeNative)
-	query := url.Values{
-		"client_id":     []string{client.GetID()},
-		"response_type": []string{string(oidc.ResponseTypeCode)},
-		"scope":         []string{"openid"},
-		"redirect_uri":  []string{"https://registered.com/callback"},
-		"state":         []string{"state-1044"},
-		"request":       []string{"eyJhbGciOiJub25lIn0.eyJjb2RlX2NoYWxsZW5nZSI6IngifQ."},
+	tests := []struct {
+		name      string
+		challenge bool
+		wantError string
+	}{
+		{name: "no top-level code_challenge", wantError: string(oidc.RequestNotSupported)},
+		{name: "top-level code_challenge", challenge: true},
 	}
-	s := &webServer{
-		server:  &refusingAuthorizer{requestVerifier: requestVerifier{client: client}, err: oidc.ErrRequestNotSupported()},
-		decoder: testDecoder,
-		encoder: testEncoder,
-	}
-	WithPKCERequiredForPublicClients()(s)
-	w := httptest.NewRecorder()
-	s.authorizeHandler(w, httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newClient(clientTypeNative)
+			query := url.Values{
+				"client_id":     []string{client.GetID()},
+				"response_type": []string{string(oidc.ResponseTypeCode)},
+				"scope":         []string{"openid"},
+				"redirect_uri":  []string{"https://registered.com/callback"},
+				"state":         []string{"state-1044"},
+				"request":       []string{"eyJhbGciOiJub25lIn0.eyJjb2RlX2NoYWxsZW5nZSI6IngifQ."},
+			}
+			if tt.challenge {
+				query.Set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+				query.Set("code_challenge_method", string(oidc.CodeChallengeMethodS256))
+			}
+			// A Server that accepts whatever it is given.
+			s := &webServer{
+				server:  &redirectingAuthorizer{requestVerifier{client: client}},
+				decoder: testDecoder,
+				encoder: testEncoder,
+			}
+			WithPKCERequiredForPublicClients()(s)
+			w := httptest.NewRecorder()
+			s.authorizeHandler(w, httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil))
 
-	res := w.Result()
-	require.Equal(t, http.StatusFound, res.StatusCode)
-	target, err := url.Parse(res.Header.Get("Location"))
-	require.NoError(t, err)
-	assert.Equal(t, string(oidc.RequestNotSupported), target.Query().Get("error"))
+			res := w.Result()
+			require.Equal(t, http.StatusFound, res.StatusCode)
+			location := res.Header.Get("Location")
+			if tt.wantError == "" {
+				assert.Equal(t, "/login?id=authReqID", location)
+				return
+			}
+			target, err := url.Parse(location)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantError, target.Query().Get("error"))
+		})
+	}
 }
 
 // discoveryServer serves a fixed discovery document.

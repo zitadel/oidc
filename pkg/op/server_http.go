@@ -533,8 +533,6 @@ func (s *webServer) authorizationResponseIss(ctx context.Context) string {
 	return AuthorizationResponseIss(ctx, s.server)
 }
 
-// authorizeWithValidRedirectURI validates the rest of the request and
-// authorizes it, split out so its failures share one error path.
 // isPublicClient reports whether WithPKCERequiredForPublicClients applies to
 // the client: one without client authentication, or one that is not a web
 // application, since a native or user agent app cannot keep a secret even when
@@ -543,6 +541,8 @@ func isPublicClient(c Client) bool {
 	return c.AuthMethod() == oidc.AuthMethodNone || !IsConfidentialType(c)
 }
 
+// authorizeWithValidRedirectURI validates the rest of the request and
+// authorizes it, split out so its failures share one error path.
 func (s *webServer) authorizeWithValidRedirectURI(ctx context.Context, cr *ClientRequest[oidc.AuthRequest]) (_ *Redirect, err error) {
 	authReq := cr.Data
 	authReq.MaxAge, err = ValidateAuthReqPrompt(authReq.Prompt, authReq.MaxAge)
@@ -559,11 +559,14 @@ func (s *webServer) authorizeWithValidRedirectURI(ctx context.Context, cr *Clien
 	if err := ValidateAuthReqCodeChallengeMethod(authReq.CodeChallenge, authReq.CodeChallengeMethod); err != nil {
 		return nil, err
 	}
-	// A request object still on the request was not applied, and Authorize
-	// refuses it with request_not_supported (OIDC Core 6.1); its code_challenge
-	// is not looked at here.
 	if s.pkceRequiredForPublicClients && authReq.ResponseType == oidc.ResponseTypeCode &&
-		authReq.CodeChallenge == "" && authReq.RequestParam == "" && isPublicClient(cr.Client) {
+		authReq.CodeChallenge == "" && isPublicClient(cr.Client) {
+		// A request object still on the request was not applied, so its
+		// code_challenge can't be checked. Fail closed with the error OIDC
+		// Core 6.1 asks for, whatever the Server would do with it.
+		if authReq.RequestParam != "" {
+			return nil, oidc.ErrRequestNotSupported()
+		}
 		return nil, oidc.ErrInvalidRequest().WithDescription("code_challenge required")
 	}
 	return s.server.Authorize(ctx, cr)
